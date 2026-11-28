@@ -10,23 +10,44 @@
         color-scheme: light;
         font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         color: #171717;
-        background: #f3f4f4;
+        background: #f4f5f7;
+        --gold: #ffb612;
+        --ink: #101010;
+        --muted: #59616c;
       }
 
       * { box-sizing: border-box; }
 
-      body { margin: 0; min-width: 320px; }
+      body {
+        margin: 0;
+        min-width: 320px;
+        background: radial-gradient(ellipse at 50% -18rem, #fff 0, #f4f5f7 42rem);
+      }
 
       .hero {
         color: #fff;
-        background: #101010;
-        border-bottom: 5px solid #ffb612;
-        padding: 2rem clamp(1rem, 5vw, 4rem) 1.75rem;
+        background: linear-gradient(115deg, #101010 0%, #202329 70%, #30343a 100%);
+        border-bottom: 5px solid var(--gold);
+        padding: 2.5rem clamp(1rem, 5vw, 4rem) 2rem;
+        position: relative;
+        overflow: hidden;
       }
 
       .hero-inner, main {
-        width: min(1180px, 100%);
+        width: min(1240px, 100%);
         margin: 0 auto;
+      }
+      .hero-inner { position: relative; z-index: 1; }
+      .hero::after {
+        content: "";
+        position: absolute;
+        width: 22rem;
+        height: 22rem;
+        right: 8%;
+        top: -15rem;
+        border: 1px solid rgb(255 182 18 / 25%);
+        border-radius: 50%;
+        box-shadow: 0 0 0 3rem rgb(255 182 18 / 4%), 0 0 0 6rem rgb(255 182 18 / 3%);
       }
 
       .eyebrow {
@@ -38,16 +59,16 @@
         text-transform: uppercase;
       }
 
-      h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.2rem); }
+      h1 { margin: 0; font-size: clamp(2.2rem, 5vw, 3.5rem); letter-spacing: -.04em; }
       .subtitle { margin: .55rem 0 0; color: #d3d3d3; }
 
-      main { padding: 1.5rem clamp(1rem, 3vw, 2rem) 3rem; }
+      main { padding: 1.5rem clamp(1rem, 3vw, 2rem) 4rem; }
 
       .toolbar, .panel {
-        border: 1px solid #dedede;
-        border-radius: 12px;
+        border: 1px solid #e0e3e7;
+        border-radius: 16px;
         background: #fff;
-        box-shadow: 0 3px 14px rgb(0 0 0 / 4%);
+        box-shadow: 0 8px 26px rgb(16 24 40 / 5%);
       }
 
       .toolbar {
@@ -55,12 +76,15 @@
         align-items: end;
         gap: 1rem;
         flex-wrap: wrap;
-        padding: 1rem;
+        padding: 1.1rem 1.2rem;
+        margin-bottom: 1.2rem;
       }
+      .toolbar label { min-width: min(360px, 100%); }
+      #status { flex: 1 1 260px; }
 
       .player-controls {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
         gap: .85rem;
         padding: 0 1.2rem 1rem;
       }
@@ -75,9 +99,9 @@
         min-height: 28px;
         font-size: .82rem;
       }
-      .player-bar-track { height: 12px; background: #e8e8e8; }
-      .player-bar { display: block; height: 100%; background: #c89000; }
-      .player-bar-row.steelers .player-bar { background: #101010; }
+      .player-bar-track { height: 12px; overflow: hidden; border-radius: 999px; background: #e8ebef; }
+      .player-bar { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c89000, var(--gold)); }
+      .player-bar-row.steelers .player-bar { background: var(--ink); }
       .player-bar-row.steelers .player-bar-name { font-weight: 800; }
       .player-flag { color: #665000; font-size: .7rem; font-weight: 800; }
       .steelers-row { background: #fff5d6 !important; border-left: 4px solid #ffb612; }
@@ -86,74 +110,93 @@
 
       select, button {
         min-height: 42px;
-        border: 1px solid #bdbdbd;
-        border-radius: 7px;
+        border: 1px solid #cdd2d8;
+        border-radius: 9px;
         padding: .55rem .75rem;
         background: #fff;
         color: #171717;
         font: inherit;
       }
 
-      select { min-width: min(440px, 80vw); }
+      select { min-width: min(300px, 80vw); }
 
       button {
-        border-color: #101010;
-        background: #101010;
+        border-color: var(--ink);
+        background: var(--ink);
         color: white;
         font-weight: 700;
         cursor: pointer;
       }
 
-      button:hover { background: #303030; }
+      button:hover { background: #30343a; }
       button:focus-visible, select:focus-visible { outline: 3px solid #ffb612; outline-offset: 2px; }
-      #status { margin: 0; color: #525252; font-size: .9rem; }
+      #status { margin: 0; color: var(--muted); font-size: .9rem; }
       #status.error { color: #a32121; }
       #status.success { color: #216b38; }
 
       .panels { display: grid; gap: 1rem; margin-top: 1rem; }
 
-      .panel { overflow: hidden; }
-      .panel-heading { padding: 1.1rem 1.2rem .85rem; }
-      h2 { margin: 0; font-size: 1.2rem; }
-      .description { margin: .35rem 0 0; color: #5b5b5b; font-size: .9rem; }
-      .table-wrap { overflow-x: auto; border-top: 1px solid #e6e6e6; }
+      .panel { overflow: hidden; margin-bottom: 1rem; }
+      .panel-heading { padding: 1.35rem 1.4rem 1rem; }
+      h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.02em; }
+      .description { margin: .45rem 0 0; color: var(--muted); font-size: .93rem; line-height: 1.55; max-width: 78ch; }
+      .table-wrap { overflow-x: auto; border-top: 1px solid #e8ebef; }
 
       table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-      th, td { padding: .72rem .85rem; text-align: left; white-space: nowrap; }
-      th { background: #ffb612; color: #111; font-size: .78rem; letter-spacing: .02em; }
-      td { border-bottom: 1px solid #ededed; }
-      tbody tr:nth-child(even) { background: #fafafa; }
+      th, td { padding: .82rem .95rem; text-align: left; white-space: nowrap; }
+      th { background: #fff7df; color: #29251b; font-size: .76rem; letter-spacing: .06em; text-transform: uppercase; }
+      td { border-bottom: 1px solid #edf0f3; }
+      tbody tr:nth-child(even) { background: #fafbfc; }
+      tbody tr:hover { background: #fff9e8; }
       tbody tr:last-child td { border-bottom: 0; }
       .numeric { text-align: right; font-variant-numeric: tabular-nums; }
       .empty { color: #666; text-align: center; padding: 1.2rem; }
-      .footnote { margin: 1rem .15rem 0; color: #5b5b5b; font-size: .82rem; line-height: 1.5; }
+      .footnote { margin: 1rem .15rem 0; color: var(--muted); font-size: .84rem; line-height: 1.65; }
       .page-nav {
         display: flex;
         flex-wrap: wrap;
         gap: .45rem;
-        margin: 1rem 0;
+        margin: 0 0 1.25rem;
       }
       .page-nav a {
-        border: 1px solid #c8c8c8;
+        border: 1px solid #d5d9de;
         border-radius: 999px;
-        padding: .55rem .9rem;
+        padding: .65rem 1rem;
         color: #171717;
         background: #fff;
         font-size: .88rem;
         font-weight: 700;
         text-decoration: none;
+        transition: background .15s ease, color .15s ease, border-color .15s ease;
       }
+      .page-nav a:hover { border-color: #a4aab1; }
       .page-nav a[aria-current="page"] {
-        border-color: #101010;
+        border-color: var(--ink);
         color: #fff;
-        background: #101010;
+        background: var(--ink);
+        box-shadow: 0 3px 9px rgb(16 16 16 / 15%);
       }
       .page { display: none; }
       .page.active { display: block; }
+      .page-intro { margin: 0 0 1rem; }
+      .callout {
+        border-left: 4px solid var(--gold);
+        border-radius: 0 10px 10px 0;
+        padding: .85rem 1rem;
+        background: #fff8e4;
+        color: #4b4534;
+        font-size: .88rem;
+        line-height: 1.6;
+      }
 
       @media (max-width: 640px) {
         .player-controls { grid-template-columns: 1fr; }
         .player-bar-row { grid-template-columns: minmax(90px, 1fr) minmax(50px, 1fr) auto; gap: .45rem; }
+        .hero { padding-top: 2rem; }
+        .toolbar { align-items: stretch; }
+        .toolbar label, .toolbar button { width: 100%; }
+        .toolbar select { width: 100%; }
+        th, td { padding: .7rem; }
       }
     </style>
   </head>
@@ -162,7 +205,7 @@
       <div class="hero-inner">
         <p class="eyebrow">Pittsburgh Steelers · Data dashboard</p>
         <h1>Steelers Analytics</h1>
-        <p class="subtitle">Player value, scoring, and turnover analysis for Pittsburgh.</p>
+        <p class="subtitle">A clearer look at player production, scouting candidates, and Steelers game trends.</p>
       </div>
     </header>
     <main>
@@ -180,6 +223,7 @@
       <nav class="page-nav" aria-label="Dashboard pages">
         <a href="#overview" data-page-link="overview">Overview</a>
         <a href="#players" data-page-link="players">Player Value</a>
+        <a href="#free-agents" data-page-link="free-agents">Free Agents</a>
         <a href="#touchdowns" data-page-link="touchdowns">Touchdown Rate</a>
         <a href="#turnovers" data-page-link="turnovers">Turnover Margin</a>
         <a href="#defense" data-page-link="defense">Defense by Blitz</a>
@@ -192,7 +236,8 @@
             <p class="description">Choose a page above to explore each analysis separately. The selected saved run is shared across all pages.</p>
           </div>
           <div class="panel-heading">
-            <p id="run-summary" class="description">Select a saved run to begin.</p>
+            <p id="run-summary" class="callout">Select a saved run to begin.</p>
+            <p class="description">Player Value compares production with historical cap hits. Free-agent candidates highlights productive players missing from the saved roster snapshot. Touchdown Rate shows scoring frequency by field position; Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
           </div>
         </div>
       </section>
@@ -202,7 +247,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Player value leaderboard</h2>
-            <p class="description">Rank score = selected production / ln(cap hit in actual dollars). Quarterbacks use a smoothed passing TD/INT ratio instead of raw touchdowns.</p>
+            <p class="description">Compare production and historical cap hits. Rank score is selected production divided by ln(cap hit in actual dollars); quarterbacks use a smoothed passing TD/INT ratio.</p>
           </div>
           <div class="player-controls" aria-label="Player value filters">
             <label for="player-side">Side of ball
@@ -218,6 +263,7 @@
               <select id="player-scope">
                 <option value="league">Entire league</option>
                 <option value="active">Currently active players</option>
+                <option value="free-agents">Free-agent candidates</option>
                 <option value="steelers">Steelers players only</option>
               </select>
             </label>
@@ -259,7 +305,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Touchdown rate by distance to goal</h2>
-            <p class="description">Plays, touchdowns, and touchdown rate for each field-position and play-category group.</p>
+            <p class="description">Shows how often Steelers pass and rush plays scored from each starting distance and play category. Rate is touchdowns divided by qualifying plays; small samples can swing sharply.</p>
           </div>
           <div class="table-wrap" id="touchdown-table"></div>
         </section>
@@ -271,7 +317,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Win rate by turnover margin</h2>
-            <p class="description">Turnover margin is Steelers takeaways minus giveaways; ties count as non-wins.</p>
+            <p class="description">Groups Steelers games by takeaways minus giveaways. Win rate is wins divided by games, with ties counted as non-wins; the relationship is descriptive, not proof of cause.</p>
           </div>
           <div class="table-wrap" id="turnover-table"></div>
         </section>
@@ -283,7 +329,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Defensive takeaways by blitz count</h2>
-            <p class="description">Interceptions and sack-fumbles forced per opposing pass play.</p>
+            <p class="description">Compares interceptions and sack-fumbles forced per opposing pass play across FTN-charted blitzer counts. Uncharted plays are not assigned a guessed blitz count.</p>
           </div>
           <div class="table-wrap" id="defense-table"></div>
         </section>
@@ -306,22 +352,25 @@
       const playerMetric = document.querySelector("#player-metric");
       const playerBars = document.querySelector("#player-bars");
       const playerValueTable = document.querySelector("#player-value-table");
+      const playerValueNote = document.querySelector("#player-value-note");
       const runSummary = document.querySelector("#run-summary");
       const pageLinks = [...document.querySelectorAll("[data-page-link]")];
       const pageIds = {
         overview: "overview-page",
         players: "players-page",
+        "free-agents": "players-page",
         touchdowns: "touchdowns-page",
         turnovers: "turnovers-page",
         defense: "defense-page",
       };
       let savedPlayerValues = [];
+      let rosterStatusAvailable = false;
 
       function showPage() {
         const page = window.location.hash.slice(1) || "overview";
         const activePage = Object.prototype.hasOwnProperty.call(pageIds, page) ? page : "overview";
         for (const [name, id] of Object.entries(pageIds)) {
-          document.getElementById(id).classList.toggle("active", name === activePage);
+          document.getElementById(id).classList.toggle("active", id === pageIds[activePage]);
         }
         for (const link of pageLinks) {
           if (link.dataset.pageLink === activePage) {
@@ -330,6 +379,12 @@
             link.removeAttribute("aria-current");
           }
         }
+        if (activePage === "free-agents") {
+          playerScope.value = "free-agents";
+        } else if (activePage === "players" && playerScope.value === "free-agents") {
+          playerScope.value = "league";
+        }
+        renderPlayerValues(savedPlayerValues);
       }
 
       function productionValue(record, metric) {
@@ -366,16 +421,26 @@
         if (!playerSide || !playerPosition || !playerMetric) return;
         const groups = playerSide.value === "offense" ? ["QB", "RB", "TE", "WR"] : ["DB", "DL", "LB"];
         const metric = playerMetric.value;
+        const isFreeAgentBoard = playerScope.value === "free-agents";
+        playerValueNote.textContent = isFreeAgentBoard
+          ? "Candidates are players with selected-season production who are not listed on the latest saved active, reserve, or practice-squad roster snapshot. This is not a verified free-agent or transaction list; retired players or recently signed players may appear. Candidates are ranked by production totals within position group, without cap-hit adjustment."
+          : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Defensive rankings also include tackles and sacks. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
-            && Number(record.cap_hit_m) * 1_000_000 > 1
             && Number(record.games) >= Number(playerMinGames.value)
+            && (isFreeAgentBoard
+              ? rosterStatusAvailable
+                && Boolean(Number(record.roster_status_known))
+                && !Boolean(Number(record.is_rostered))
+              : Number(record.cap_hit_m) * 1_000_000 > 1)
             && (playerScope.value !== "active" || Boolean(Number(record.is_active)))
             && productionValue(record, metric) > 0)
           .map((record) => ({
             ...record,
             production: productionValue(record, metric),
-            score: productionValue(record, metric) / Math.log(Number(record.cap_hit_m) * 1_000_000),
+            score: isFreeAgentBoard
+              ? productionValue(record, metric)
+              : productionValue(record, metric) / Math.log(Number(record.cap_hit_m) * 1_000_000),
           }));
         const grouped = new Map();
         for (const record of candidates) {
@@ -394,15 +459,17 @@
           (positionFilter === "all" || record.position_group === positionFilter)
           && (playerScope.value !== "steelers" || Boolean(Number(record.is_steelers)))
         );
-        renderPlayerBars(scopeRows, metric);
-        renderPlayerTable(scopeRows, metric);
+        renderPlayerBars(scopeRows, metric, isFreeAgentBoard);
+        renderPlayerTable(scopeRows, metric, isFreeAgentBoard);
       }
 
-      function renderPlayerBars(rows, metric) {
+      function renderPlayerBars(rows, metric, isFreeAgentBoard) {
         playerBars.replaceChildren();
         const leaders = rows.filter((record) => record.position_rank <= 5);
         if (leaders.length === 0) {
-          playerBars.textContent = "No players with matching production and cap-hit data.";
+          playerBars.textContent = isFreeAgentBoard && !rosterStatusAvailable
+            ? "This saved run does not include roster-status data. Save a new run from the local app to build the candidate list."
+            : "No players with matching production and roster/cap data.";
           return;
         }
         const maxValue = Math.max(...leaders.map((record) => record.score), 0);
@@ -432,13 +499,20 @@
           defensive_takeaways: "Takeaways",
         };
         const label = labels[metric] || "Production";
-        playerBars.setAttribute("aria-label", `Top five by ${label} divided by the natural log of cap hit in dollars, within position group`);
+        playerBars.setAttribute(
+          "aria-label",
+          isFreeAgentBoard
+            ? `Top five by selected-season ${label} production within position group`
+            : `Top five by ${label} divided by the natural log of cap hit in dollars, within position group`
+        );
       }
 
-      function renderPlayerTable(rows, metric) {
+      function renderPlayerTable(rows, metric, isFreeAgentBoard) {
         playerValueTable.replaceChildren();
         const table = document.createElement("table");
-        const headings = ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", "Production", "Score"];
+        const headings = isFreeAgentBoard
+          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", "Production"]
+          : ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", "Production", "Score"];
         const header = document.createElement("thead");
         const headerRow = document.createElement("tr");
         for (const heading of headings) {
@@ -452,14 +526,25 @@
         for (const record of rows) {
           const row = document.createElement("tr");
           if (Boolean(Number(record.is_steelers))) row.className = "steelers-row";
-          const values = [
+          const productionLabel = metric === "offensive_touchdowns" && record.position_group === "QB"
+            ? `TD/INT ${Number(record.production).toFixed(2)}`
+            : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(record.production);
+          const values = isFreeAgentBoard ? [
+            record.position_rank,
+            record.player_name,
+            record.team,
+            record.position_group,
+            Number(record.games).toLocaleString(),
+            Number(record.seasons).toLocaleString(),
+            productionLabel,
+          ] : [
             record.position_rank,
             record.player_name,
             record.team,
             record.position_group,
             Number(record.games).toLocaleString(),
             Number(record.cap_hit_m).toFixed(2),
-            new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(record.production),
+            productionLabel,
             record.score.toFixed(3),
           ];
           values.forEach((value, index) => {
@@ -575,10 +660,16 @@
           renderTable("touchdown-table", payload.touchdown_summary);
           renderTable("turnover-table", payload.turnover_outcomes);
           renderTable("defense-table", payload.defensive_turnovers);
+          rosterStatusAvailable = Boolean(payload.roster_status_available);
           renderPlayerValues(payload.player_values);
-          runSummary.textContent = payload.qb_td_int_ratio_available
-            ? `Selected saved analysis: ${runSelect.selectedOptions[0].textContent}`
-            : `Selected saved analysis: ${runSelect.selectedOptions[0].textContent}. QB TD/INT ratios are unavailable in this older run; save a new run from the local app to enable them.`;
+          const runWarnings = [];
+          if (!payload.qb_td_int_ratio_available) {
+            runWarnings.push("QB TD/INT ratios need a fresh saved run");
+          }
+          if (!rosterStatusAvailable) {
+            runWarnings.push("free-agent candidates need a fresh saved run");
+          }
+          runSummary.textContent = `Selected saved analysis: ${runSelect.selectedOptions[0].textContent}${runWarnings.length ? `. ${runWarnings.join("; ")}.` : ""}`;
           setStatus(`Showing run ${payload.run_id}`, "success");
         } catch (error) {
           setStatus(error.message, "error");

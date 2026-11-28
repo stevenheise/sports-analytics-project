@@ -175,9 +175,19 @@ def get_run(run_id: str) -> dict[str, object]:
     player_columns = _query_rows(
         f"SHOW COLUMNS FROM {PLAYER_VALUES_TABLE_NAME}"
     )
-    has_qb_ratio = any(column["Field"] == "qb_td_int_ratio" for column in player_columns)
+    column_names = {str(column["Field"]) for column in player_columns}
+    has_qb_ratio = "qb_td_int_ratio" in column_names
     qb_ratio_column = (
         "qb_td_int_ratio" if has_qb_ratio else "0 AS qb_td_int_ratio"
+    )
+    has_roster_status = {
+        "is_rostered",
+        "roster_status_known",
+    }.issubset(column_names)
+    roster_columns = (
+        "is_rostered, roster_status_known"
+        if has_roster_status
+        else "1 AS is_rostered, 0 AS roster_status_known"
     )
     player_values = _query_rows(
         f"""
@@ -185,7 +195,7 @@ def get_run(run_id: str) -> dict[str, object]:
                seasons_count AS seasons, cap_hit_m, offensive_yards,
                offensive_touchdowns, {qb_ratio_column}, tackles, sacks,
                defensive_interceptions, forced_fumbles, fumble_recoveries,
-               defensive_takeaways, is_active, is_steelers
+               defensive_takeaways, is_active, is_steelers, {roster_columns}
         FROM player_value_summaries
         WHERE run_id = %s
         ORDER BY player_name
@@ -196,6 +206,9 @@ def get_run(run_id: str) -> dict[str, object]:
         row["position_group"] == "QB" and float(row["qb_td_int_ratio"]) > 0
         for row in player_values
     )
+    roster_status_available = has_roster_status and any(
+        bool(row["roster_status_known"]) for row in player_values
+    )
     return {
         "run_id": canonical_run_id,
         "touchdown_summary": touchdown,
@@ -203,4 +216,5 @@ def get_run(run_id: str) -> dict[str, object]:
         "defensive_turnovers": defensive_turnovers,
         "player_values": player_values,
         "qb_td_int_ratio_available": qb_ratio_available,
+        "roster_status_available": roster_status_available,
     }

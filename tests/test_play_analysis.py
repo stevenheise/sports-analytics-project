@@ -35,6 +35,8 @@ def player_value_fixture() -> pl.DataFrame:
             "defensive_takeaways": [0.0],
             "is_active": [False],
             "is_steelers": [True],
+            "is_rostered": [False],
+            "roster_status_known": [True],
         }
     )
 
@@ -254,10 +256,14 @@ class SummarizePlaysTests(unittest.TestCase):
         )
 
         self.assertTrue(run_id)
-        self.assertEqual(cursor.execute.call_count, 6)
+        self.assertEqual(cursor.execute.call_count, 8)
         self.assertIn(
-            "ALTER TABLE player_value_summaries",
-            cursor.execute.call_args_list[-1].args[0],
+            "ADD COLUMN is_rostered",
+            cursor.execute.call_args_list[-3].args[0],
+        )
+        self.assertIn(
+            "ADD COLUMN roster_status_known",
+            cursor.execute.call_args_list[-2].args[0],
         )
         self.assertIn("SHOW COLUMNS", cursor.execute.call_args_list[4].args[0])
         self.assertEqual(cursor.executemany.call_count, 4)
@@ -287,8 +293,8 @@ class SummarizePlaysTests(unittest.TestCase):
             (5.0, 0.0),
         )
         self.assertEqual(
-            cursor.executemany.call_args_list[3].args[1][0][18:20],
-            (False, True),
+            cursor.executemany.call_args_list[3].args[1][0][18:22],
+            (False, True, False, True),
         )
         connection.start_transaction.assert_called_once()
         connection.commit.assert_called_once()

@@ -14,6 +14,7 @@ from player_analysis import (
     DEFENSIVE_POSITION_GROUPS,
     OFFENSIVE_POSITION_GROUPS,
     current_active_player_ids,
+    current_rostered_player_ids,
     current_steelers_roster_ids,
     rank_player_values,
     summarize_player_value,
@@ -51,7 +52,7 @@ def load_contracts() -> pl.DataFrame:
 
 @st.cache_data(show_spinner=False, ttl=24 * 60 * 60)
 def load_current_rosters() -> pl.DataFrame:
-    """Load current-season roster snapshots for active player identification."""
+    """Load current-season roster snapshots for player status."""
     return nfl.load_rosters(nfl.get_current_season())
 
 
@@ -59,6 +60,8 @@ def _render_player_leaderboard(
     player_values: pl.DataFrame,
     side: str,
     position_groups: tuple[str, ...],
+    fixed_scope: str | None = None,
+    key_prefix: str = "player",
 ) -> None:
     if side == "offense":
         metric_options = {
@@ -76,12 +79,12 @@ def _render_player_leaderboard(
     position_filter = controls[0].selectbox(
         "Position group",
         options=["All", *position_groups],
-        key=f"{side}_position_group",
+        key=f"{key_prefix}_{side}_position_group",
     )
     metric_label = controls[1].selectbox(
         "Rank by",
         options=list(metric_options),
-        key=f"{side}_metric",
+        key=f"{key_prefix}_{side}_metric",
     )
     metric_column = metric_options[metric_label]
     if side == "offense":
@@ -94,16 +97,16 @@ def _render_player_leaderboard(
         "Minimum games",
         options=[0, 8, 16, 32, 64],
         index=2,
-        key=f"{side}_minimum_games",
+        key=f"{key_prefix}_{side}_minimum_games",
     )
-    scope = st.selectbox(
+    scope = fixed_scope or st.selectbox(
         "Player scope",
         options=[
             "Entire league",
             "Currently active players",
             "Steelers players only",
         ],
-        key=f"{side}_scope",
+        key=f"{key_prefix}_{side}_scope",
     )
 
     ranked = rank_player_values(
@@ -116,15 +119,27 @@ def _render_player_leaderboard(
     )
 
     if ranked.is_empty():
-        st.info("No players with matching production and cap-hit data for these filters.")
+        if fixed_scope == "Free-agent candidates" and not player_values.get_column(
+            "roster_status_known"
+        ).any():
+            st.info("Save a new run to capture current roster status before scouting free-agent candidates.")
+        else:
+            st.info("No players with matching production and roster/cap data for these filters.")
         return
 
-    st.caption(
-        f"Top five per group · {metric_label}, ranked by production / ln(cap hit in dollars), "
-        "within each position group. "
-        "Steelers-only scope includes players on the latest listed Steelers roster. Active-player "
-        "scope uses players listed as active on the latest roster week."
-    )
+    is_free_agent_board = fixed_scope == "Free-agent candidates"
+    if is_free_agent_board:
+        st.caption(
+            f"Top five per group · {metric_label}, ranked by selected-season production "
+            "within each position group. No cap-hit adjustment is applied."
+        )
+    else:
+        st.caption(
+            f"Top five per group · {metric_label}, ranked by production / ln(cap hit in dollars), "
+            "within each position group. "
+            "Steelers-only scope includes players on the latest listed Steelers roster. Active-player "
+            "scope uses players listed as active on the latest roster week."
+        )
     chart_rows = ranked.filter(pl.col("Position rank") <= 5).with_columns(
         pl.concat_str(
             ["position_group", pl.lit(" · "), "player_name"]
@@ -135,44 +150,56 @@ def _render_player_leaderboard(
         x="Player",
         y="Rank score",
         x_label="Player",
-        y_label="Production / ln(cap hit in $)",
+        y_label=(
+            "Selected-season production"
+            if is_free_agent_board
+            else "Production / ln(cap hit in $)"
+        ),
     )
-    display = ranked.select(
+    display_columns = [
         "Position rank",
         "player_name",
         "team",
         "position_group",
         "games",
         "seasons",
-        "cap_hit_m",
         "Rank production",
-        "Rank score",
-        "is_steelers",
-    ).rename(
-        {
-            "player_name": "Player",
-            "team": "Team(s)",
-            "position_group": "Position",
-            "games": "Games",
-            "seasons": "Seasons",
-            "cap_hit_m": "Cap hit ($M)",
-            "Rank production": value_label,
-            "is_steelers": "Steelers player",
-        }
-    )
+    ]
+    display_names = {
+        "player_name": "Player",
+        "team": "Team(s)",
+        "position_group": "Position",
+        "games": "Games",
+        "seasons": "Seasons",
+        "Rank production": value_label,
+    }
+    if not is_free_agent_board:
+        display_columns.extend(["Rank score", "cap_hit_m", "is_steelers"])
+        display_names.update(
+            {
+                "Rank score": "Rank score",
+                "cap_hit_m": "Cap hit ($M)",
+                "is_steelers": "Steelers player",
+            }
+        )
+    display = ranked.select(display_columns).rename(display_names)
+    column_config = {value_label: st.column_config.NumberColumn(format="%.2f")}
+    if not is_free_agent_board:
+        column_config.update(
+            {
+                "Cap hit ($M)": st.column_config.NumberColumn(format="$%.2f"),
+                "Rank score": st.column_config.NumberColumn(
+                    format="%.4f",
+                    help="Selected production divided by the natural log of cap hit in dollars.",
+                ),
+                "Steelers player": st.column_config.CheckboxColumn(),
+            }
+        )
     st.dataframe(
         display,
         hide_index=True,
         width="stretch",
-        column_config={
-            "Cap hit ($M)": st.column_config.NumberColumn(format="$%.2f"),
-            value_label: st.column_config.NumberColumn(format="%.2f"),
-            "Rank score": st.column_config.NumberColumn(
-                format="%.4f",
-                help="Selected production divided by the natural log of cap hit in dollars.",
-            ),
-            "Steelers player": st.column_config.CheckboxColumn(),
-        },
+        column_config=column_config,
     )
 
 
@@ -278,6 +305,7 @@ def main() -> None:
             [
                 "Overview",
                 "Player Value",
+                "Free Agents",
                 "Touchdown Rate",
                 "Turnover Margin",
                 "Defense by Blitz",
@@ -302,6 +330,7 @@ def main() -> None:
         contracts = load_contracts()
         current_rosters = load_current_rosters()
     current_active_ids = current_active_player_ids(current_rosters)
+    current_rostered_ids = current_rostered_player_ids(current_rosters)
     current_steelers_ids = current_steelers_roster_ids(current_rosters)
     player_values = summarize_player_value(
         player_stats,
@@ -309,6 +338,7 @@ def main() -> None:
         list(season_key),
         current_steelers_ids=current_steelers_ids,
         current_active_ids=current_active_ids,
+        current_rostered_ids=current_rostered_ids,
     )
     summary = summarize_plays(
         pbp, list(season_key), down=selected_down, ftn=ftn
@@ -334,7 +364,8 @@ def main() -> None:
         scope_col.metric("Seasons selected", len(season_key))
         st.write(
             "Use the Dashboard page menu in the sidebar to explore player value, "
-            "touchdown rates, turnover margins, or defensive takeaways separately."
+            "free-agent candidates, touchdown rates, turnover margins, or defensive "
+            "takeaways separately."
         )
         st.caption(
             "Player rankings use production divided by the natural log of cap hit "
@@ -343,7 +374,8 @@ def main() -> None:
         st.subheader("Save dashboard summaries to TiDB")
         st.caption(
             "Saves the touchdown, turnover-margin, defensive blitz, and player "
-            "summaries for the selected seasons. Raw play-by-play is not stored."
+            "summaries, including the latest roster snapshot used for free-agent "
+            "candidates. Raw play-by-play is not stored."
         )
         if st.button("Save all summaries to TiDB", disabled=play_count == 0):
             try:
@@ -443,11 +475,46 @@ def main() -> None:
             "Source: nflverse play-by-play and FTN charting. Results reflect the "
             "data currently available."
         )
+    elif page == "Free Agents":
+        st.subheader("Free-agent candidates by historical production")
+        st.markdown(
+            """
+            This scouting list includes players with production in the selected
+            seasons who are **not listed on the latest active, reserve, or
+            practice-squad roster snapshot**. It is a candidate list, not a
+            verified transaction feed: retired players and players whose roster
+            status has changed since the snapshot may appear.
+
+            Candidates are ranked by selected-season production within position
+            group, with no historical cap-hit adjustment. Use the minimum-games
+            control to reduce small-sample results; totals describe past
+            production and do not predict future performance or contract value.
+            """
+        )
+        offense_tab, defense_tab = st.tabs(["Offense", "Defense"])
+        with offense_tab:
+            _render_player_leaderboard(
+                player_values,
+                "offense",
+                OFFENSIVE_POSITION_GROUPS,
+                fixed_scope="Free-agent candidates",
+                key_prefix="free_agent",
+            )
+        with defense_tab:
+            _render_player_leaderboard(
+                player_values,
+                "defense",
+                DEFENSIVE_POSITION_GROUPS,
+                fixed_scope="Free-agent candidates",
+                key_prefix="free_agent",
+            )
     elif page == "Turnover Margin":
         st.subheader("Win rate by turnover margin")
         st.caption(
             "Turnover margin is Steelers takeaways minus giveaways. Win rate is "
-            "wins divided by games, with ties counted as non-wins."
+            "wins divided by games, with ties counted as non-wins. Each row is a "
+            "historical season-game grouping for the selected seasons; this is a "
+            "descriptive association, not proof turnovers caused a win."
         )
         st.dataframe(
             turnover_outcomes,
@@ -465,7 +532,9 @@ def main() -> None:
         st.caption(
             "Interceptions and sack-fumbles forced on opposing pass plays. Rates "
             "use pass plays in each group as the denominator. FTN charting does "
-            "not identify coverage type, blitzer position, or rush direction."
+            "not identify coverage type, blitzer position, or rush direction. "
+            "Only charted pass plays are included; unavailable labels are kept "
+            "separate rather than inferred."
         )
         st.dataframe(
             defensive_turnovers,

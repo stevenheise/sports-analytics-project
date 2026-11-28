@@ -87,6 +87,8 @@ CREATE TABLE IF NOT EXISTS {PLAYER_VALUES_TABLE_NAME} (
     defensive_takeaways INT UNSIGNED NOT NULL,
     is_active BOOLEAN NOT NULL,
     is_steelers BOOLEAN NOT NULL,
+    is_rostered BOOLEAN NOT NULL DEFAULT TRUE,
+    roster_status_known BOOLEAN NOT NULL DEFAULT FALSE,
     saved_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (run_id, player_id, position_group),
     INDEX idx_player_value_summaries_saved_at (saved_at)
@@ -281,6 +283,8 @@ def save_analysis_summaries(
             row["defensive_takeaways"],
             row["is_active"],
             row["is_steelers"],
+            row["is_rostered"],
+            row["roster_status_known"],
             saved_at,
         )
         for row in player_values.to_dicts()
@@ -325,8 +329,8 @@ def save_analysis_summaries(
                 games, seasons_count, cap_hit_m, offensive_yards,
                 offensive_touchdowns, qb_td_int_ratio, tackles, sacks, defensive_interceptions,
                 forced_fumbles, fumble_recoveries, defensive_takeaways,
-                is_active, is_steelers, saved_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                is_active, is_steelers, is_rostered, roster_status_known, saved_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             player_value_rows,
         ),
@@ -347,6 +351,8 @@ def save_analysis_summaries(
                 ("tackles", "BIGINT UNSIGNED NOT NULL DEFAULT 0"),
                 ("sacks", "BIGINT UNSIGNED NOT NULL DEFAULT 0"),
                 ("is_active", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("is_rostered", "BOOLEAN NOT NULL DEFAULT TRUE"),
+                ("roster_status_known", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ):
                 if column_name not in existing_columns:
                     cursor.execute(

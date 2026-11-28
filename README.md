@@ -39,6 +39,15 @@ The leaderboard also offers a currently active players scope across the league,
 using players listed as active on the latest roster week when the run is saved.
 Production still covers the selected historical seasons.
 
+The Free Agents page is a scouting shortlist of **free-agent candidates**:
+players with production in the selected seasons who are not listed on the latest
+active, reserve, or practice-squad roster snapshot. It is not a verified
+transaction feed and may include retired players or miss players whose status
+changed after the snapshot. Candidates are ranked by selected-season production
+within position group, without a cap-hit adjustment. Save a new run to capture
+roster status for this board; old runs intentionally do not guess who is
+unrostered.
+
 The defensive takeaways table compares interceptions and sack-fumbles forced
 per opposing pass play by FTN's charted blitzer count (none, one, or two-plus).
 It also reports whether the defense recovered the sack-fumble. FTN charting
@@ -107,7 +116,8 @@ down filter. One shared run ID links the rows saved by a single click:
 - `steelers_analytics.defensive_turnovers_by_blitz` stores opposing pass plays,
   interceptions, sack-fumbles, recoveries, and rates by charted blitz count.
 - `steelers_analytics.player_value_summaries` stores leaguewide player stats,
-  cap hits, position groups, and Steelers markers for the selected seasons.
+  cap hits, position groups, roster status, and Steelers markers for the selected
+  seasons.
 
 The app creates these tables if they do not exist. Saving does not upload raw
 play-by-play, and each save adds a new run rather than replacing earlier runs.
@@ -162,11 +172,13 @@ Before deploying, run the local Streamlit app and click **Save all summaries to
 TiDB** at least once after generating a player-value summary. The Vercel
 dashboard lists those saved runs; it does not download or recalculate raw
 nflverse data. Push the deployment files to GitHub, then redeploy in Vercel. The
-website separates overview, player-value, touchdown-rate, turnover-margin, and
-defensive-blitz summaries into navigable pages. The selected saved run is shared
-across pages; the website shows the most recent 50 runs and lets you filter the
-player leaderboard. Older runs remain viewable, but QB TD/INT rankings require a
-new run saved after the ratio field is added to the player summary table.
+website separates overview, player-value, free-agent, touchdown-rate,
+turnover-margin, and defensive-blitz summaries into navigable pages. The
+selected saved run is shared across pages; the website shows the most recent 50
+runs and lets you filter the player leaderboard. Category summaries
+on each page explain the metric and its limitations. Older runs remain
+viewable, but QB TD/INT rankings and free-agent candidates require a new run
+saved after their respective summary fields are added.
 
 ## NFL offense mismatch notebook
 
