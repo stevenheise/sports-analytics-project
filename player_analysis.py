@@ -409,24 +409,30 @@ def rank_player_values(
         filtered = filtered.filter(pl.col("position_group") == position_filter)
 
     rank_production = pl.col(metric_column)
-    if is_free_agent_scope and metric_column == "offensive_yards":
-        rank_production = pl.col(metric_column) / pl.col("games")
-    elif metric_column == "tackles":
+    if metric_column in {
+        "offensive_yards",
+        "offensive_touchdowns",
+        "tackles",
+        "sacks",
+        "defensive_takeaways",
+    }:
         rank_production = (
-            pl.when(pl.col("games") > 0)
-            .then(pl.col("tackles") / pl.col("games"))
+            pl.when(
+                (pl.col("position_group") == "QB")
+                & (metric_column == "offensive_touchdowns")
+            )
+            .then(pl.col("qb_td_int_ratio"))
+            .when(pl.col("games") > 0)
+            .then(pl.col(metric_column) / pl.col("games"))
             .otherwise(0.0)
         )
-    if metric_column == "offensive_touchdowns":
-        rank_production = (
-            pl.when(pl.col("position_group") == "QB")
-            .then(pl.col("qb_td_int_ratio"))
-            .otherwise(pl.col(metric_column))
-        )
-
     ranked = (
         filtered.with_columns(rank_production.alias("Rank production"))
         .filter(pl.col("Rank production") > 0)
+        .sort(
+            ["position_group", "Rank production", "player_name"],
+            descending=[False, True, False],
+        )
         .with_columns(
             (
                 pl.col("Rank production")

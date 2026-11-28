@@ -237,7 +237,7 @@
           </div>
           <div class="panel-heading">
             <p id="run-summary" class="callout">Select a saved run to begin.</p>
-            <p class="description">Player Value compares production with historical cap hits. Free-agent candidates ranks offensive yards per game and excludes players marked retired in the latest saved roster snapshot. Touchdown Rate shows scoring frequency by field position; Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
+            <p class="description">Player Value compares per-game production with historical cap hits. Free-agent candidates include roster-unconfirmed players with a clear label and exclude players explicitly marked retired. Touchdown Rate shows scoring frequency by field position; Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
           </div>
         </div>
       </section>
@@ -247,7 +247,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Player value leaderboard</h2>
-            <p class="description">Leaguewide rank scores divide selected production by ln(cap hit in actual dollars); quarterbacks use a smoothed passing TD/INT ratio. Free-agent candidates are ranked by production, with estimated cap hit shown separately from the latest recorded annual value.</p>
+            <p class="description">Rank scores divide selected production per game by ln(cap hit in actual dollars); quarterbacks use a smoothed passing TD/INT ratio. Free-agent candidates are ranked by per-game production, with estimated cap hit shown separately from the latest recorded annual value.</p>
           </div>
           <div class="player-controls" aria-label="Player value filters">
             <label for="player-side">Side of ball
@@ -393,8 +393,13 @@
           return Number(record.qb_td_int_ratio || 0);
         }
         const total = Number(record[metric] || 0);
-        const usesPerGame = metric === "tackles"
-          || (isFreeAgentBoard && metric === "offensive_yards");
+        const usesPerGame = [
+          "offensive_yards",
+          "offensive_touchdowns",
+          "tackles",
+          "sacks",
+          "defensive_takeaways",
+        ].includes(metric);
         return usesPerGame
           ? (Number(record.games) > 0 ? total / Number(record.games) : 0)
           : total;
@@ -412,8 +417,8 @@
         }
         playerMetric.replaceChildren();
         const metrics = isOffense
-          ? [["offensive_yards", playerScope.value === "free-agents" ? "Yards per game" : "Yards"], ["offensive_touchdowns", "Touchdowns (QB: TD/INT ratio)"]]
-          : [["tackles", "Tackles per game"], ["sacks", "Sacks"], ["defensive_takeaways", "Takeaways"]];
+          ? [["offensive_yards", "Yards per game"], ["offensive_touchdowns", "TDs per game (QB: TD/INT ratio)"]]
+          : [["tackles", "Tackles per game"], ["sacks", "Sacks per game"], ["defensive_takeaways", "Takeaways per game"]];
         for (const [value, label] of metrics) {
           const option = document.createElement("option");
           option.value = value;
@@ -430,10 +435,16 @@
         const metric = playerMetric.value;
         const isFreeAgentBoard = playerScope.value === "free-agents";
         const yardsOption = [...playerMetric.options].find((option) => option.value === "offensive_yards");
-        if (yardsOption) yardsOption.textContent = isFreeAgentBoard ? "Yards per game" : "Yards";
+        const touchdownOption = [...playerMetric.options].find((option) => option.value === "offensive_touchdowns");
+        const sacksOption = [...playerMetric.options].find((option) => option.value === "sacks");
+        const takeawaysOption = [...playerMetric.options].find((option) => option.value === "defensive_takeaways");
+        if (yardsOption) yardsOption.textContent = "Yards per game";
+        if (touchdownOption) touchdownOption.textContent = "TDs per game (QB: TD/INT ratio)";
+        if (sacksOption) sacksOption.textContent = "Sacks per game";
+        if (takeawaysOption) takeawaysOption.textContent = "Takeaways per game";
         playerValueNote.textContent = isFreeAgentBoard
-          ? "Candidates are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot. Players explicitly marked retired (RET) are excluded. Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Offensive yards and defensive tackles are divided by games played; other metrics use selected-season totals. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
-          : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Defensive tackle rankings use tackles per game; sacks and takeaways use selected-season totals. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
+          ? "Candidates are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot. Players explicitly marked retired (RET) are excluded. Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
+          : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Yards, non-QB touchdowns, tackles, sacks, and takeaways are per game in every player scope; QB TD/INT remains a ratio. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Rank scores divide per-game production by the natural log of cap hit in dollars. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
             && Number(record.games) >= Number(playerMinGames.value)
@@ -459,7 +470,8 @@
         const ranked = [];
         for (const group of groups) {
           const groupRows = (grouped.get(group) || []).sort((left, right) =>
-            right.score - left.score || Number(right.games) - Number(left.games)
+            right.score - left.score
+              || left.player_name.localeCompare(right.player_name)
           );
           groupRows.forEach((record, index) => ranked.push({ ...record, position_rank: index + 1 }));
         }
@@ -476,9 +488,7 @@
         playerBars.replaceChildren();
         const leaders = rows.filter((record) => record.position_rank <= 5);
         if (leaders.length === 0) {
-          playerBars.textContent = isFreeAgentBoard && (!rosterStatusAvailable || !retirementStatusAvailable)
-            ? "This saved run does not include current roster and retirement status. Save a new run from the local app to build the candidate list."
-            : "No players with matching production and roster/cap data.";
+          playerBars.textContent = "No players with matching production and roster/cap data.";
           return;
         }
         const maxValue = Math.max(...leaders.map((record) => record.score), 0);
@@ -501,11 +511,11 @@
           playerBars.append(row);
         }
         const labels = {
-          offensive_yards: isFreeAgentBoard ? "Yards per game" : "Yards",
-          offensive_touchdowns: "Touchdowns (QB: TD/INT ratio)",
+          offensive_yards: "Yards per game",
+          offensive_touchdowns: "TDs per game (QB: TD/INT ratio)",
           tackles: "Tackles per game",
-          sacks: "Sacks",
-          defensive_takeaways: "Takeaways",
+          sacks: "Sacks per game",
+          defensive_takeaways: "Takeaways per game",
         };
         const label = labels[metric] || "Production";
         playerBars.setAttribute(
@@ -520,8 +530,8 @@
         playerValueTable.replaceChildren();
         const table = document.createElement("table");
         const headings = isFreeAgentBoard
-          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "tackles" ? "Tackles per game" : "Production", "Roster status", "Estimated cap hit ($M)"]
-          : ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", "Production", "Score"];
+          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Roster status", "Estimated cap hit ($M)"]
+          : ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Score"];
         const header = document.createElement("thead");
         const headerRow = document.createElement("tr");
         for (const heading of headings) {
@@ -683,10 +693,10 @@
             runWarnings.push("QB TD/INT ratios need a fresh saved run");
           }
           if (!rosterStatusAvailable) {
-            runWarnings.push("free-agent candidates need current roster status from a fresh saved run");
+            runWarnings.push("free-agent roster status is incomplete; candidates without status are labeled unconfirmed");
           }
           if (!retirementStatusAvailable) {
-            runWarnings.push("retired-player filtering needs a fresh saved run");
+            runWarnings.push("retirement status is incomplete; retirement filtering may miss unmarked retirees");
           }
           runSummary.textContent = `Selected saved analysis: ${runSelect.selectedOptions[0].textContent}${runWarnings.length ? `. ${runWarnings.join("; ")}.` : ""}`;
           setStatus(`Showing run ${payload.run_id}`, "success");

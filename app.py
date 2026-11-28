@@ -67,18 +67,14 @@ def _render_player_leaderboard(
 ) -> None:
     if side == "offense":
         metric_options = {
-            (
-                "Yards per game"
-                if fixed_scope == "Free-agent candidates"
-                else "Yards"
-            ): "offensive_yards",
-            "Touchdowns (QB: TD/INT ratio)": "offensive_touchdowns",
+            "Yards per game": "offensive_yards",
+            "TDs per game (QB: TD/INT ratio)": "offensive_touchdowns",
         }
     else:
         metric_options = {
             "Tackles per game": "tackles",
-            "Sacks": "sacks",
-            "Takeaways": "defensive_takeaways",
+            "Sacks per game": "sacks",
+            "Takeaways per game": "defensive_takeaways",
         }
 
     controls = st.columns(3)
@@ -93,12 +89,7 @@ def _render_player_leaderboard(
         key=f"{key_prefix}_{side}_metric",
     )
     metric_column = metric_options[metric_label]
-    if side == "offense":
-        value_label = (
-            "Yards" if metric_column == "offensive_yards" else "TDs / TD-INT"
-        )
-    else:
-        value_label = metric_label
+    value_label = metric_label
     minimum_games = controls[2].selectbox(
         "Minimum games",
         options=[0, 8, 16, 32, 64],
@@ -141,8 +132,8 @@ def _render_player_leaderboard(
     if is_free_agent_board:
         st.caption(
             f"Top five per group · {metric_label}, ranked within each position group. "
-            "Offensive yards and defensive tackles are per game; other metrics use "
-            "selected-season totals. Players explicitly marked RET in the latest roster "
+            "Players explicitly marked "
+            "RET in the latest roster "
             "snapshot are excluded. Players with no latest roster status are "
             "included but labeled Unconfirmed; some may no longer be active. "
             "Estimated cap hit uses the latest recorded annual cap hit and is "
@@ -150,7 +141,7 @@ def _render_player_leaderboard(
         )
     else:
         st.caption(
-            f"Top five per group · {metric_label}, ranked by production / ln(cap hit in dollars), "
+            f"Top five per group · {metric_label}, ranked by per-game production / ln(cap hit in dollars), "
             "within each position group. "
             "Steelers-only scope includes players on the latest listed Steelers roster. Active-player "
             "scope uses players listed as active on the latest roster week."
@@ -168,7 +159,7 @@ def _render_player_leaderboard(
         y_label=(
             value_label
             if is_free_agent_board
-            else "Production / ln(cap hit in $)"
+            else "Per-game production / ln(cap hit in $)"
         ),
     )
     display_columns = [
@@ -221,7 +212,7 @@ def _render_player_leaderboard(
                 "Cap hit ($M)": st.column_config.NumberColumn(format="$%.2f"),
                 "Rank score": st.column_config.NumberColumn(
                     format="%.4f",
-                    help="Selected production divided by the natural log of cap hit in dollars.",
+                    help="Selected production per game divided by the natural log of cap hit in dollars.",
                 ),
                 "Steelers player": st.column_config.CheckboxColumn(),
             }
@@ -403,7 +394,7 @@ def main() -> None:
             "takeaways separately."
         )
         st.caption(
-            "Player rankings use production divided by the natural log of cap hit "
+            "Player rankings use per-game production divided by the natural log of cap hit "
             "in dollars. Quarterbacks use a smoothed passing TD/INT ratio."
         )
         st.subheader("Save dashboard summaries to TiDB")
@@ -445,10 +436,10 @@ def main() -> None:
     elif page == "Player Value":
         st.subheader("Leaguewide player production and cap efficiency")
         st.caption(
-            "Rank score is selected production divided by ln(cap hit in dollars). "
+            "Rank score is selected production per game divided by ln(cap hit in dollars). "
             "Quarterbacks use (passing TDs + 1) / (passing interceptions + 1); "
-            "other players use role-based yards or touchdowns. Defensive rankings "
-            "also include tackles, sacks, and takeaways. Rankings are within "
+            "other players use role-based yards or touchdowns per game. Defensive "
+            "rankings use tackles, sacks, and takeaways per game. Rankings are within "
             "position group. The Steelers-only filter uses the latest roster."
         )
         offense_tab, defense_tab = st.tabs(["Offense", "Defense"])
@@ -521,10 +512,10 @@ def main() -> None:
             included as **Unconfirmed** because the feed cannot establish their
             current availability; some may have retired or signed elsewhere.
 
-            Offensive yards are averaged per game played. Other metrics use
-            selected-season production totals, except defensive tackles, which
-            are averaged per game. Rankings are within position group and do not
-            adjust for cap hit. The estimated cap hit shown is the player's latest
+            Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided
+            by games played; QB TD/INT remains a ratio. Rankings are within
+            position group, and equal per-game production is not broken by games
+            played. The estimated cap hit shown is the player's latest
             recorded annual cap hit in historical contract data; it is not a
             market valuation or guaranteed future contract amount. Use the
             minimum-games control to reduce small-sample results.

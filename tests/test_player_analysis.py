@@ -268,11 +268,45 @@ class SummarizePlayerValueTests(unittest.TestCase):
             by_player["qb1"]["Rank score"],
             19.0 / log(10_000_000),
         )
-        self.assertEqual(by_player["wr1"]["Rank production"], 5.0)
+        self.assertEqual(by_player["wr1"]["Rank production"], 0.5)
         self.assertAlmostEqual(
             by_player["wr1"]["Rank score"],
-            5.0 / log(5_000_000),
+            0.5 / log(5_000_000),
         )
+
+    def test_player_value_metrics_use_per_game_production_in_every_scope(self) -> None:
+        players = summarize_player_value(self.stats, self.contracts, [2024])
+
+        expectations = {
+            "offensive_yards": ("qb1", 2100 / 12),
+            "offensive_touchdowns": ("wr1", 5 / 10),
+            "tackles": ("db1", 15 / 15),
+            "sacks": ("db1", 3 / 15),
+            "defensive_takeaways": ("db1", 3 / 15),
+        }
+        for metric, (player_id, per_game) in expectations.items():
+            with self.subTest(metric=metric):
+                ranked = rank_player_values(
+                    players,
+                    ("QB", "WR", "DB"),
+                    metric,
+                    0,
+                    "Entire league",
+                )
+                by_player = {row["player_id"]: row for row in ranked.to_dicts()}
+                self.assertAlmostEqual(
+                    by_player[player_id]["Rank production"],
+                    per_game,
+                )
+
+        qb_ranked = rank_player_values(
+            players,
+            ("QB",),
+            "offensive_touchdowns",
+            0,
+            "Entire league",
+        )
+        self.assertEqual(qb_ranked.item(0, "Rank production"), 19.0)
 
     def test_empty_seasons_returns_typed_empty_frame(self) -> None:
         result = summarize_player_value(self.stats, self.contracts, [])

@@ -23,7 +23,9 @@ yards or a smoothed passing TD/INT ratio, RBs by rushing plus receiving yards or
 touchdowns, and WRs/TEs by receiving yards or touchdowns. The QB ratio is
 `(passing TDs + 1) / (passing INTs + 1)`.
 Defense ranks DBs, DLs, and LBs by interceptions plus opponent-fumble recoveries;
-forced fumbles are shown separately. Rank score is selected production divided
+forced fumbles are shown separately. All displayed production metrics are per
+game (including yards, touchdowns, tackles, sacks, and takeaways), except the QB
+TD/INT ratio, which remains a ratio. Rank score is per-game production divided
 by the natural logarithm of cap hit in actual dollars. Rankings are within the
 same position group. The default minimum is 16 games to reduce tiny-sample
 spikes. Steelers players are marked in the
@@ -37,8 +39,7 @@ listed Pittsburgh roster (active, reserve, or practice squad) when the summary
 is generated, not everyone who appeared on a past Steelers roster.
 The leaderboard also offers a currently active players scope across the league,
 using players listed as active on the latest roster week when the run is saved.
-Production still covers the selected historical seasons. Defensive tackle
-rankings use tackles per game in every scope.
+Production still covers the selected historical seasons.
 
 The Free Agents page is a scouting shortlist of **free-agent candidates**:
 players with production in the selected seasons who are not listed on an
@@ -46,13 +47,14 @@ active, reserve, or practice-squad roster in the latest snapshot. Players
 explicitly marked retired (`RET`) are excluded. Players without a status in the
 snapshot are included but labeled **Unconfirmed**; some may have retired or
 signed elsewhere because the roster data does not establish their current
-availability. This is not a verified transaction feed. Offensive yards and
-defensive tackles are divided by games played, while other metrics use
-selected-season totals. Rankings are within position group and do not adjust
-for cap hits. The estimated cap hit is the player's latest recorded annual cap
-hit in historical contract data; it is a reference estimate, not a market
-valuation or guaranteed future contract amount. Save a new run to capture
-roster, retirement, and latest contract cap-hit data.
+availability. This is not a verified transaction feed. Yards, non-QB
+touchdowns, tackles, sacks, and takeaways are divided by games played; the QB
+TD/INT ratio remains a ratio. Rankings are within position group and do not
+adjust for cap hits. Equal per-game production is not broken by games played.
+The estimated cap hit is the player's latest recorded annual cap hit in
+historical contract data; it is a reference estimate, not a market valuation
+or guaranteed future contract amount. Save a new run to capture roster,
+retirement, and latest contract cap-hit data.
 
 The defensive takeaways table compares interceptions and sack-fumbles forced
 per opposing pass play by FTN's charted blitzer count (none, one, or two-plus).
