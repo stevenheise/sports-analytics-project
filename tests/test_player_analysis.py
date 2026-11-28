@@ -5,7 +5,9 @@ import polars as pl
 
 from player_analysis import (
     current_active_player_ids,
+    current_retired_player_ids,
     current_rostered_player_ids,
+    current_roster_status_ids,
     current_steelers_roster_ids,
     rank_player_values,
     summarize_player_value,
@@ -52,8 +54,14 @@ class SummarizePlayerValueTests(unittest.TestCase):
                 "season_history": pl.Series(
                     "season_history",
                     [
-                        [{"year": "2024", "team": "Bengals", "cap_number": 10.0}],
-                        [{"year": "2024", "team": "Bengals", "cap_number": 10.0}],
+                        [
+                            {"year": "2024", "team": "Bengals", "cap_number": 10.0},
+                            {"year": "2025", "team": "Bengals", "cap_number": 12.0},
+                        ],
+                        [
+                            {"year": "2024", "team": "Bengals", "cap_number": 10.0},
+                            {"year": "2025", "team": "Bengals", "cap_number": 12.0},
+                        ],
                         [{"year": "2024", "team": "Steelers", "cap_number": 5.0}],
                         [{"year": "2024", "team": "Steelers", "cap_number": 4.0}],
                     ],
@@ -74,6 +82,7 @@ class SummarizePlayerValueTests(unittest.TestCase):
 
         self.assertEqual(set(by_player), {"qb1", "wr1", "db1", "rb1"})
         self.assertEqual(by_player["qb1"]["cap_hit_m"], 10.0)
+        self.assertEqual(by_player["qb1"]["estimated_cap_hit_m"], 12.0)
         self.assertEqual(by_player["qb1"]["offensive_yards"], 2100.0)
         self.assertEqual(by_player["qb1"]["offensive_touchdowns"], 20.0)
         self.assertEqual(by_player["qb1"]["qb_td_int_ratio"], 19.0)
@@ -91,10 +100,10 @@ class SummarizePlayerValueTests(unittest.TestCase):
     def test_current_steelers_roster_uses_latest_week_and_roster_statuses(self) -> None:
         rosters = pl.DataFrame(
             {
-                "week": [10, 11, 11, 11, 11],
-                "team": ["PIT", "PIT", "PIT", "PIT", "CIN"],
-                "status": ["ACT", "ACT", "RES", "CUT", "ACT"],
-                "gsis_id": ["past", "current", "reserve", "cut", "other"],
+                "week": [10, 11, 11, 11, 11, 11],
+                "team": ["PIT", "PIT", "PIT", "PIT", "CIN", "CIN"],
+                "status": ["ACT", "ACT", "RES", "CUT", "ACT", None],
+                "gsis_id": ["past", "current", "reserve", "cut", "other", "unknown"],
             }
         )
 
@@ -110,6 +119,21 @@ class SummarizePlayerValueTests(unittest.TestCase):
             current_rostered_player_ids(rosters),
             {"current", "reserve", "other"},
         )
+        self.assertEqual(
+            current_roster_status_ids(rosters),
+            {"current", "reserve", "cut", "other"},
+        )
+
+    def test_retired_players_use_latest_roster_week(self) -> None:
+        rosters = pl.DataFrame(
+            {
+                "week": [10, 11, 11],
+                "status": ["RET", "RET", "ACT"],
+                "gsis_id": ["past-retired", "retired", "active"],
+            }
+        )
+
+        self.assertEqual(current_retired_player_ids(rosters), {"retired"})
 
     def test_free_agent_candidates_use_production_without_cap_hit(self) -> None:
         players = summarize_player_value(
@@ -117,6 +141,7 @@ class SummarizePlayerValueTests(unittest.TestCase):
             self.contracts,
             [2024],
             current_rostered_ids={"qb1", "db1"},
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
         )
 
         ranked = rank_player_values(
@@ -131,7 +156,61 @@ class SummarizePlayerValueTests(unittest.TestCase):
         self.assertEqual(set(by_player), {"wr1", "rb1"})
         self.assertEqual(by_player["rb1"]["cap_hit_m"], 0.0)
         self.assertEqual(by_player["rb1"]["Rank score"], 25.0)
+        self.assertEqual(by_player["wr1"]["Rank production"], 50.0)
         self.assertTrue(by_player["rb1"]["roster_status_known"])
+        self.assertTrue(by_player["rb1"]["retirement_status_known"])
+
+    def test_free_agent_candidates_exclude_retired_players(self) -> None:
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            current_rostered_ids={"qb1", "db1"},
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+            current_retired_ids={"wr1"},
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("WR", "RB"),
+            "offensive_yards",
+            0,
+            "Free-agent candidates",
+        )
+
+        self.assertEqual(ranked.get_column("player_id").to_list(), ["rb1"])
+
+    def test_free_agent_defensive_tackles_are_ranked_per_game(self) -> None:
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            current_rostered_ids={"qb1"},
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("DB",),
+            "tackles",
+            0,
+            "Free-agent candidates",
+        )
+
+        self.assertEqual(ranked.item(0, "Rank production"), 1.0)
+
+    def test_defensive_tackles_are_ranked_per_game_in_other_scopes(self) -> None:
+        players = summarize_player_value(self.stats, self.contracts, [2024])
+
+        ranked = rank_player_values(
+            players,
+            ("DB",),
+            "tackles",
+            0,
+            "Entire league",
+        )
+
+        self.assertEqual(ranked.item(0, "Rank production"), 1.0)
 
     def test_free_agent_candidates_are_available_without_contract_history(self) -> None:
         players = summarize_player_value(
@@ -139,11 +218,13 @@ class SummarizePlayerValueTests(unittest.TestCase):
             self.contracts.clear(),
             [2024],
             current_rostered_ids=set(),
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
         )
 
         self.assertEqual(players.height, self.stats.height)
         self.assertTrue((players.get_column("cap_hit_m") == 0).all())
         self.assertTrue(players.get_column("roster_status_known").all())
+        self.assertTrue(players.get_column("retirement_status_known").all())
 
     def test_ranks_qbs_by_smoothed_td_int_and_logarithmic_cap_hit(self) -> None:
         players = summarize_player_value(

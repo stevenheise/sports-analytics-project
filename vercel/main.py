@@ -189,13 +189,29 @@ def get_run(run_id: str) -> dict[str, object]:
         if has_roster_status
         else "1 AS is_rostered, 0 AS roster_status_known"
     )
+    has_retirement_status = {
+        "is_retired",
+        "retirement_status_known",
+    }.issubset(column_names)
+    retirement_columns = (
+        "is_retired, retirement_status_known"
+        if has_retirement_status
+        else "0 AS is_retired, 0 AS retirement_status_known"
+    )
+    estimated_cap_hit_column = (
+        "estimated_cap_hit_m"
+        if "estimated_cap_hit_m" in column_names
+        else "NULL AS estimated_cap_hit_m"
+    )
     player_values = _query_rows(
         f"""
         SELECT player_id, player_name, team, position_group, games,
-               seasons_count AS seasons, cap_hit_m, offensive_yards,
+               seasons_count AS seasons, cap_hit_m, {estimated_cap_hit_column},
+               offensive_yards,
                offensive_touchdowns, {qb_ratio_column}, tackles, sacks,
                defensive_interceptions, forced_fumbles, fumble_recoveries,
-               defensive_takeaways, is_active, is_steelers, {roster_columns}
+               defensive_takeaways, is_active, is_steelers, {roster_columns},
+               {retirement_columns}
         FROM player_value_summaries
         WHERE run_id = %s
         ORDER BY player_name
@@ -209,6 +225,9 @@ def get_run(run_id: str) -> dict[str, object]:
     roster_status_available = has_roster_status and any(
         bool(row["roster_status_known"]) for row in player_values
     )
+    retirement_status_available = has_retirement_status and any(
+        bool(row["retirement_status_known"]) for row in player_values
+    )
     return {
         "run_id": canonical_run_id,
         "touchdown_summary": touchdown,
@@ -217,4 +236,5 @@ def get_run(run_id: str) -> dict[str, object]:
         "player_values": player_values,
         "qb_td_int_ratio_available": qb_ratio_available,
         "roster_status_available": roster_status_available,
+        "retirement_status_available": retirement_status_available,
     }

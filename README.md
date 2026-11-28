@@ -37,16 +37,22 @@ listed Pittsburgh roster (active, reserve, or practice squad) when the summary
 is generated, not everyone who appeared on a past Steelers roster.
 The leaderboard also offers a currently active players scope across the league,
 using players listed as active on the latest roster week when the run is saved.
-Production still covers the selected historical seasons.
+Production still covers the selected historical seasons. Defensive tackle
+rankings use tackles per game in every scope.
 
 The Free Agents page is a scouting shortlist of **free-agent candidates**:
-players with production in the selected seasons who are not listed on the latest
-active, reserve, or practice-squad roster snapshot. It is not a verified
-transaction feed and may include retired players or miss players whose status
-changed after the snapshot. Candidates are ranked by selected-season production
-within position group, without a cap-hit adjustment. Save a new run to capture
-roster status for this board; old runs intentionally do not guess who is
-unrostered.
+players with production in the selected seasons who have a status in the latest
+roster snapshot but are not listed on an active, reserve, or practice-squad
+roster. Players marked retired (`RET`) in that snapshot are excluded. Players
+without a status in the snapshot are also excluded, so this is not a verified
+transaction feed; roster status may change after the snapshot. Offensive yards
+and defensive tackles are divided by games played, while other metrics use
+selected-season totals. Rankings are within position group and do not adjust
+for cap hits. The estimated cap hit is the player's latest recorded annual cap
+hit in historical contract data; it is a reference estimate, not a market
+valuation or guaranteed future contract amount. Save a new run to capture
+roster, retirement, and latest contract cap-hit data; older runs without current
+roster and retirement fields cannot produce a free-agent list.
 
 The defensive takeaways table compares interceptions and sack-fumbles forced
 per opposing pass play by FTN's charted blitzer count (none, one, or two-plus).

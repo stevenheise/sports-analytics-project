@@ -14,6 +14,8 @@ from player_analysis import (
     DEFENSIVE_POSITION_GROUPS,
     OFFENSIVE_POSITION_GROUPS,
     current_active_player_ids,
+    current_retired_player_ids,
+    current_roster_status_ids,
     current_rostered_player_ids,
     current_steelers_roster_ids,
     rank_player_values,
@@ -65,12 +67,16 @@ def _render_player_leaderboard(
 ) -> None:
     if side == "offense":
         metric_options = {
-            "Yards": "offensive_yards",
+            (
+                "Yards per game"
+                if fixed_scope == "Free-agent candidates"
+                else "Yards"
+            ): "offensive_yards",
             "Touchdowns (QB: TD/INT ratio)": "offensive_touchdowns",
         }
     else:
         metric_options = {
-            "Tackles": "tackles",
+            "Tackles per game": "tackles",
             "Sacks": "sacks",
             "Takeaways": "defensive_takeaways",
         }
@@ -119,19 +125,26 @@ def _render_player_leaderboard(
     )
 
     if ranked.is_empty():
-        if fixed_scope == "Free-agent candidates" and not player_values.get_column(
-            "roster_status_known"
-        ).any():
-            st.info("Save a new run to capture current roster status before scouting free-agent candidates.")
+        if fixed_scope == "Free-agent candidates" and (
+            not player_values.get_column("roster_status_known").any()
+            or not player_values.get_column("retirement_status_known").any()
+        ):
+            st.info(
+                "Save a new run to capture current roster and retirement status "
+                "before scouting free-agent candidates."
+            )
         else:
-            st.info("No players with matching production and roster/cap data for these filters.")
+            st.info("No players with matching production and current roster-status data for these filters.")
         return
 
     is_free_agent_board = fixed_scope == "Free-agent candidates"
     if is_free_agent_board:
         st.caption(
-            f"Top five per group · {metric_label}, ranked by selected-season production "
-            "within each position group. No cap-hit adjustment is applied."
+            f"Top five per group · {metric_label}, ranked within each position group. "
+            "Offensive yards and defensive tackles are per game; other metrics use "
+            "selected-season totals. Players marked RET in the latest roster "
+            "snapshot are excluded. Estimated cap hit uses the latest recorded "
+            "annual cap hit and is not a market valuation."
         )
     else:
         st.caption(
@@ -151,7 +164,7 @@ def _render_player_leaderboard(
         y="Rank score",
         x_label="Player",
         y_label=(
-            "Selected-season production"
+            value_label
             if is_free_agent_board
             else "Production / ln(cap hit in $)"
         ),
@@ -173,7 +186,10 @@ def _render_player_leaderboard(
         "seasons": "Seasons",
         "Rank production": value_label,
     }
-    if not is_free_agent_board:
+    if is_free_agent_board:
+        display_columns.append("estimated_cap_hit_m")
+        display_names["estimated_cap_hit_m"] = "Estimated cap hit ($M)"
+    else:
         display_columns.extend(["Rank score", "cap_hit_m", "is_steelers"])
         display_names.update(
             {
@@ -184,7 +200,15 @@ def _render_player_leaderboard(
         )
     display = ranked.select(display_columns).rename(display_names)
     column_config = {value_label: st.column_config.NumberColumn(format="%.2f")}
-    if not is_free_agent_board:
+    if is_free_agent_board:
+        column_config["Estimated cap hit ($M)"] = st.column_config.NumberColumn(
+            format="$%.2f",
+            help=(
+                "Latest recorded annual cap hit in the historical contract data; "
+                "a reference estimate, not a market valuation."
+            ),
+        )
+    else:
         column_config.update(
             {
                 "Cap hit ($M)": st.column_config.NumberColumn(format="$%.2f"),
@@ -331,6 +355,8 @@ def main() -> None:
         current_rosters = load_current_rosters()
     current_active_ids = current_active_player_ids(current_rosters)
     current_rostered_ids = current_rostered_player_ids(current_rosters)
+    current_roster_ids = current_roster_status_ids(current_rosters)
+    current_retired_ids = current_retired_player_ids(current_rosters)
     current_steelers_ids = current_steelers_roster_ids(current_rosters)
     player_values = summarize_player_value(
         player_stats,
@@ -339,6 +365,8 @@ def main() -> None:
         current_steelers_ids=current_steelers_ids,
         current_active_ids=current_active_ids,
         current_rostered_ids=current_rostered_ids,
+        current_roster_status_ids=current_roster_ids,
+        current_retired_ids=current_retired_ids,
     )
     summary = summarize_plays(
         pbp, list(season_key), down=selected_down, ftn=ftn
@@ -480,15 +508,19 @@ def main() -> None:
         st.markdown(
             """
             This scouting list includes players with production in the selected
-            seasons who are **not listed on the latest active, reserve, or
-            practice-squad roster snapshot**. It is a candidate list, not a
-            verified transaction feed: retired players and players whose roster
-            status has changed since the snapshot may appear.
+            seasons who have a status in the latest roster snapshot but are
+            **not listed on an active, reserve, or practice-squad roster**.
+            Players marked retired (`RET`) in that snapshot are excluded. Players
+            without a status in the snapshot are not listed, and status may have
+            changed since the snapshot.
 
-            Candidates are ranked by selected-season production within position
-            group, with no historical cap-hit adjustment. Use the minimum-games
-            control to reduce small-sample results; totals describe past
-            production and do not predict future performance or contract value.
+            Offensive yards are averaged per game played. Other metrics use
+            selected-season production totals, except defensive tackles, which
+            are averaged per game. Rankings are within position group and do not
+            adjust for cap hit. The estimated cap hit shown is the player's latest
+            recorded annual cap hit in historical contract data; it is not a
+            market valuation or guaranteed future contract amount. Use the
+            minimum-games control to reduce small-sample results.
             """
         )
         offense_tab, defense_tab = st.tabs(["Offense", "Defense"])

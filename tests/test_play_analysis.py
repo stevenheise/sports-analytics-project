@@ -24,6 +24,7 @@ def player_value_fixture() -> pl.DataFrame:
             "games": [10],
             "seasons": [1],
             "cap_hit_m": [5.0],
+            "estimated_cap_hit_m": [4.5],
             "offensive_yards": [500.0],
             "offensive_touchdowns": [5.0],
             "qb_td_int_ratio": [0.0],
@@ -37,6 +38,8 @@ def player_value_fixture() -> pl.DataFrame:
             "is_steelers": [True],
             "is_rostered": [False],
             "roster_status_known": [True],
+            "is_retired": [False],
+            "retirement_status_known": [True],
         }
     )
 
@@ -219,6 +222,8 @@ class SummarizePlaysTests(unittest.TestCase):
             ("tackles",),
             ("sacks",),
             ("is_active",),
+            ("is_rostered",),
+            ("roster_status_known",),
         ]
         connection.cursor.return_value.__enter__.return_value = cursor
         connect.return_value = connection
@@ -256,15 +261,21 @@ class SummarizePlaysTests(unittest.TestCase):
         )
 
         self.assertTrue(run_id)
-        self.assertEqual(cursor.execute.call_count, 8)
-        self.assertIn(
-            "ADD COLUMN is_rostered",
-            cursor.execute.call_args_list[-3].args[0],
-        )
-        self.assertIn(
-            "ADD COLUMN roster_status_known",
-            cursor.execute.call_args_list[-2].args[0],
-        )
+        self.assertEqual(cursor.execute.call_count, 9)
+        migration_queries = [
+            call.args[0]
+            for call in cursor.execute.call_args_list
+            if "ADD COLUMN" in call.args[0]
+        ]
+        self.assertTrue(any("ADD COLUMN is_retired" in query for query in migration_queries))
+        self.assertTrue(any(
+            "ADD COLUMN retirement_status_known" in query
+            for query in migration_queries
+        ))
+        self.assertTrue(any(
+            "ADD COLUMN estimated_cap_hit_m" in query
+            for query in migration_queries
+        ))
         self.assertIn("SHOW COLUMNS", cursor.execute.call_args_list[4].args[0])
         self.assertEqual(cursor.executemany.call_count, 4)
         for saved_rows in (
@@ -289,12 +300,23 @@ class SummarizePlaysTests(unittest.TestCase):
             cursor.executemany.call_args_list[3].args[1][0][5], "WR"
         )
         self.assertEqual(
-            cursor.executemany.call_args_list[3].args[1][0][10:12],
+            cursor.executemany.call_args_list[3].args[1][0][11:13],
             (5.0, 0.0),
         )
         self.assertEqual(
-            cursor.executemany.call_args_list[3].args[1][0][18:22],
+            cursor.executemany.call_args_list[3].args[1][0][9],
+            4.5,
+        )
+        self.assertEqual(
+            cursor.executemany.call_args_list[3].args[1][0][19:23],
             (False, True, False, True),
+        )
+        player_insert_sql, player_insert_rows = (
+            cursor.executemany.call_args_list[3].args
+        )
+        self.assertEqual(
+            len(player_insert_rows[0]),
+            player_insert_sql.count("%s"),
         )
         connection.start_transaction.assert_called_once()
         connection.commit.assert_called_once()

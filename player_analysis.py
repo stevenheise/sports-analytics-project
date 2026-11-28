@@ -15,6 +15,7 @@ PLAYER_VALUE_SCHEMA = {
     "games": pl.Int64,
     "seasons": pl.Int64,
     "cap_hit_m": pl.Float64,
+    "estimated_cap_hit_m": pl.Float64,
     "offensive_yards": pl.Float64,
     "offensive_touchdowns": pl.Float64,
     "qb_td_int_ratio": pl.Float64,
@@ -28,6 +29,8 @@ PLAYER_VALUE_SCHEMA = {
     "is_steelers": pl.Boolean,
     "is_rostered": pl.Boolean,
     "roster_status_known": pl.Boolean,
+    "is_retired": pl.Boolean,
+    "retirement_status_known": pl.Boolean,
 }
 
 
@@ -75,6 +78,50 @@ def current_rostered_player_ids(rosters: pl.DataFrame) -> set[str]:
     )
 
 
+def current_roster_status_ids(rosters: pl.DataFrame) -> set[str]:
+    """Return all player IDs with a status in the latest roster week."""
+    required_columns = {"week", "status", "gsis_id"}
+    missing_columns = sorted(required_columns - set(rosters.columns))
+    if missing_columns:
+        raise ValueError(f"rosters are missing required columns: {missing_columns}")
+    if rosters.is_empty():
+        raise ValueError("the current-season roster data is empty")
+
+    latest_week = rosters.get_column("week").max()
+    return set(
+        rosters.filter(
+            (pl.col("week") == latest_week)
+            & pl.col("status").is_not_null()
+            & pl.col("gsis_id").is_not_null()
+        )
+        .get_column("gsis_id")
+        .cast(pl.String)
+        .to_list()
+    )
+
+
+def current_retired_player_ids(rosters: pl.DataFrame) -> set[str]:
+    """Return player IDs explicitly marked retired in the latest roster week."""
+    required_columns = {"week", "status", "gsis_id"}
+    missing_columns = sorted(required_columns - set(rosters.columns))
+    if missing_columns:
+        raise ValueError(f"rosters are missing required columns: {missing_columns}")
+    if rosters.is_empty():
+        raise ValueError("the current-season roster data is empty")
+
+    latest_week = rosters.get_column("week").max()
+    return set(
+        rosters.filter(
+            (pl.col("week") == latest_week)
+            & (pl.col("status") == "RET")
+            & pl.col("gsis_id").is_not_null()
+        )
+        .get_column("gsis_id")
+        .cast(pl.String)
+        .to_list()
+    )
+
+
 def current_steelers_roster_ids(rosters: pl.DataFrame) -> set[str]:
     """Return player IDs on Pittsburgh's latest listed active/reserve roster."""
     required_columns = {"week", "team", "status", "gsis_id"}
@@ -105,6 +152,8 @@ def summarize_player_value(
     current_steelers_ids: set[str] | None = None,
     current_active_ids: set[str] | None = None,
     current_rostered_ids: set[str] | None = None,
+    current_roster_status_ids: set[str] | None = None,
+    current_retired_ids: set[str] | None = None,
 ) -> pl.DataFrame:
     """Aggregate player production and cap hits for the selected seasons.
 
@@ -145,6 +194,7 @@ def summarize_player_value(
         return pl.DataFrame(schema=PLAYER_VALUE_SCHEMA)
 
     cap_hits: dict[tuple[str, int, str], float] = {}
+    latest_cap_hits: dict[tuple[str, int, str], float] = {}
     for contract in contracts.select("gsis_id", "season_history").to_dicts():
         player_id = contract["gsis_id"]
         if not player_id:
@@ -156,10 +206,25 @@ def summarize_player_value(
             except (TypeError, ValueError):
                 continue
             team = season_entry.get("team")
-            if season not in selected_seasons or not team:
+            if not team:
                 continue
-            key = (str(player_id), season, str(team))
-            cap_hits[key] = max(cap_hits.get(key, cap_hit), cap_hit)
+            player_key = str(player_id)
+            key = (player_key, season, str(team))
+            latest_cap_hits[key] = max(latest_cap_hits.get(key, cap_hit), cap_hit)
+            if season in selected_seasons:
+                cap_hits[key] = max(cap_hits.get(key, cap_hit), cap_hit)
+
+    latest_season_by_player: dict[str, int] = {}
+    for player_id, season, _ in latest_cap_hits:
+        latest_season_by_player[player_id] = max(
+            latest_season_by_player.get(player_id, season), season
+        )
+    latest_cap_hit_by_player: dict[str, float] = {}
+    for (player_id, season, _), cap_hit in latest_cap_hits.items():
+        if season == latest_season_by_player[player_id]:
+            latest_cap_hit_by_player[player_id] = (
+                latest_cap_hit_by_player.get(player_id, 0.0) + cap_hit
+            )
 
     cap_rows = [
         {
@@ -255,6 +320,9 @@ def summarize_player_value(
     ).with_columns(
         pl.col("cap_hit_m").fill_null(0.0),
         pl.col("player_id")
+        .replace_strict(latest_cap_hit_by_player, default=None, return_dtype=pl.Float64)
+        .alias("estimated_cap_hit_m"),
+        pl.col("player_id")
         .is_in(sorted(current_steelers_ids or set()))
         .alias("is_steelers"),
         pl.col("player_id")
@@ -263,7 +331,15 @@ def summarize_player_value(
         pl.col("player_id")
         .is_in(sorted(current_rostered_ids or set()))
         .alias("is_rostered"),
-        pl.lit(current_rostered_ids is not None).alias("roster_status_known"),
+        pl.col("player_id")
+        .is_in(sorted(current_roster_status_ids or set()))
+        .alias("roster_status_known"),
+        pl.col("player_id")
+        .is_in(sorted(current_retired_ids or set()))
+        .alias("is_retired"),
+        pl.col("player_id")
+        .is_in(sorted(current_roster_status_ids or set()))
+        .alias("retirement_status_known"),
     )
     if not valued.height:
         return pl.DataFrame(schema=PLAYER_VALUE_SCHEMA)
@@ -276,6 +352,7 @@ def summarize_player_value(
             pl.col("games").sum(),
             pl.col("season").n_unique().alias("seasons"),
             pl.col("cap_hit_m").sum(),
+            pl.col("estimated_cap_hit_m").max(),
             pl.col("offensive_yards").sum(),
             pl.col("offensive_touchdowns").sum(),
             pl.col("qb_passing_tds").sum(),
@@ -290,6 +367,8 @@ def summarize_player_value(
             pl.col("is_steelers").any(),
             pl.col("is_rostered").any(),
             pl.col("roster_status_known").all(),
+            pl.col("is_retired").any(),
+            pl.col("retirement_status_known").all(),
         )
         .with_columns(
             (
@@ -318,7 +397,11 @@ def rank_player_values(
     )
     if is_free_agent_scope:
         filtered = filtered.filter(
-            pl.col("roster_status_known") & ~pl.col("is_rostered")
+            pl.col("roster_status_known")
+            & pl.col("retirement_status_known")
+            & ~pl.col("is_rostered")
+            & ~pl.col("is_retired")
+            & (pl.col("games") > 0)
         )
     else:
         filtered = filtered.filter(pl.col("cap_hit_m") * 1_000_000 > 1)
@@ -328,6 +411,14 @@ def rank_player_values(
         filtered = filtered.filter(pl.col("position_group") == position_filter)
 
     rank_production = pl.col(metric_column)
+    if is_free_agent_scope and metric_column == "offensive_yards":
+        rank_production = pl.col(metric_column) / pl.col("games")
+    elif metric_column == "tackles":
+        rank_production = (
+            pl.when(pl.col("games") > 0)
+            .then(pl.col("tackles") / pl.col("games"))
+            .otherwise(0.0)
+        )
     if metric_column == "offensive_touchdowns":
         rank_production = (
             pl.when(pl.col("position_group") == "QB")

@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS {PLAYER_VALUES_TABLE_NAME} (
     games INT UNSIGNED NOT NULL,
     seasons_count TINYINT UNSIGNED NOT NULL,
     cap_hit_m DECIMAL(12, 3) NOT NULL,
+    estimated_cap_hit_m DECIMAL(12, 3) NULL,
     offensive_yards BIGINT NOT NULL,
     offensive_touchdowns INT UNSIGNED NOT NULL,
     qb_td_int_ratio DECIMAL(12, 4) NOT NULL,
@@ -89,6 +90,8 @@ CREATE TABLE IF NOT EXISTS {PLAYER_VALUES_TABLE_NAME} (
     is_steelers BOOLEAN NOT NULL,
     is_rostered BOOLEAN NOT NULL DEFAULT TRUE,
     roster_status_known BOOLEAN NOT NULL DEFAULT FALSE,
+    is_retired BOOLEAN NOT NULL DEFAULT FALSE,
+    retirement_status_known BOOLEAN NOT NULL DEFAULT FALSE,
     saved_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (run_id, player_id, position_group),
     INDEX idx_player_value_summaries_saved_at (saved_at)
@@ -272,6 +275,7 @@ def save_analysis_summaries(
             row["games"],
             row["seasons"],
             row["cap_hit_m"],
+            row["estimated_cap_hit_m"],
             row["offensive_yards"],
             row["offensive_touchdowns"],
             row["qb_td_int_ratio"],
@@ -285,6 +289,8 @@ def save_analysis_summaries(
             row["is_steelers"],
             row["is_rostered"],
             row["roster_status_known"],
+            row["is_retired"],
+            row["retirement_status_known"],
             saved_at,
         )
         for row in player_values.to_dicts()
@@ -326,11 +332,13 @@ def save_analysis_summaries(
             f"""
             INSERT INTO {PLAYER_VALUES_TABLE_NAME} (
                 run_id, seasons, player_id, player_name, team, position_group,
-                games, seasons_count, cap_hit_m, offensive_yards,
-                offensive_touchdowns, qb_td_int_ratio, tackles, sacks, defensive_interceptions,
+                games, seasons_count, cap_hit_m, estimated_cap_hit_m,
+                offensive_yards, offensive_touchdowns, qb_td_int_ratio,
+                tackles, sacks, defensive_interceptions,
                 forced_fumbles, fumble_recoveries, defensive_takeaways,
-                is_active, is_steelers, is_rostered, roster_status_known, saved_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                is_active, is_steelers, is_rostered, roster_status_known,
+                is_retired, retirement_status_known, saved_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             player_value_rows,
         ),
@@ -353,6 +361,9 @@ def save_analysis_summaries(
                 ("is_active", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("is_rostered", "BOOLEAN NOT NULL DEFAULT TRUE"),
                 ("roster_status_known", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("is_retired", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("retirement_status_known", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("estimated_cap_hit_m", "DECIMAL(12, 3) NULL"),
             ):
                 if column_name not in existing_columns:
                     cursor.execute(

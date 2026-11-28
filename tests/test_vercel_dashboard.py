@@ -22,12 +22,17 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Defensive takeaways by blitz count", page)
         self.assertIn("Player value leaderboard", page)
         self.assertIn("Free-agent candidates", page)
-        self.assertIn("latest saved active, reserve, or practice-squad roster snapshot", page)
+        self.assertIn("Yards per game", page)
+        self.assertIn("retired (RET) are excluded", page)
         self.assertIn("historical cap hits", page)
+        self.assertIn("Tackles per game", page)
+        self.assertIn("Estimated cap hit ($M)", page)
         self.assertIn("descriptive, not proof of cause", page)
         self.assertIn("!Boolean(Number(record.is_rostered))", page)
+        self.assertIn("!Boolean(Number(record.is_retired))", page)
+        self.assertIn("total / Number(record.games)", page)
         self.assertIn("score: isFreeAgentBoard", page)
-        self.assertIn('["tackles", "Tackles"]', page)
+        self.assertIn('["tackles", "Tackles per game"]', page)
         self.assertIn('["sacks", "Sacks"]', page)
         self.assertIn('value="active">Currently active players', page)
         self.assertIn('data-page-link="players"', page)
@@ -36,7 +41,7 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn('id="turnovers-page"', page)
         self.assertIn('id="defense-page"', page)
         self.assertIn("Math.log(Number(record.cap_hit_m) * 1_000_000)", page)
-        self.assertIn("free-agent candidates need a fresh saved run", page)
+        self.assertIn("current roster status from a fresh saved run", page)
         self.assertNotIn("<canvas", page)
 
     @patch("vercel.main._query_rows")
@@ -59,6 +64,9 @@ class VercelDashboardTests(unittest.TestCase):
                 {"Field": "qb_td_int_ratio"},
                 {"Field": "is_rostered"},
                 {"Field": "roster_status_known"},
+                {"Field": "is_retired"},
+                {"Field": "retirement_status_known"},
+                {"Field": "estimated_cap_hit_m"},
             ],
             [{
                 "player_name": "Steelers player",
@@ -68,6 +76,9 @@ class VercelDashboardTests(unittest.TestCase):
                 "is_steelers": 1,
                 "is_rostered": 1,
                 "roster_status_known": 1,
+                "is_retired": 0,
+                "retirement_status_known": 1,
+                "estimated_cap_hit_m": 2.5,
             }],
         ]
         run_id = "81bc7640-0000-4000-8000-000000000001"
@@ -81,12 +92,25 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertEqual(len(result["player_values"]), 1)
         self.assertTrue(result["qb_td_int_ratio_available"])
         self.assertTrue(result["roster_status_available"])
+        self.assertTrue(result["retirement_status_available"])
+        self.assertEqual(
+            result["player_values"][0]["estimated_cap_hit_m"],
+            2.5,
+        )
         self.assertEqual(query_rows.call_count, 5)
         self.assertEqual(query_rows.call_args_list[0].args[1], (run_id,))
         self.assertIn("SHOW COLUMNS", query_rows.call_args_list[3].args[0])
         self.assertIn("qb_td_int_ratio", query_rows.call_args_list[4].args[0])
         self.assertIn("tackles, sacks", query_rows.call_args_list[4].args[0])
         self.assertIn("is_rostered, roster_status_known", query_rows.call_args_list[4].args[0])
+        self.assertIn(
+            "is_retired, retirement_status_known",
+            query_rows.call_args_list[4].args[0],
+        )
+        self.assertIn(
+            "cap_hit_m, estimated_cap_hit_m",
+            query_rows.call_args_list[4].args[0],
+        )
 
     @patch("vercel.main._query_rows")
     def test_get_run_supports_saved_runs_before_qb_ratio_migration(
@@ -111,6 +135,14 @@ class VercelDashboardTests(unittest.TestCase):
             "1 AS is_rostered, 0 AS roster_status_known",
             query_rows.call_args_list[4].args[0],
         )
+        self.assertIn(
+            "0 AS is_retired, 0 AS retirement_status_known",
+            query_rows.call_args_list[4].args[0],
+        )
+        self.assertIn(
+            "NULL AS estimated_cap_hit_m",
+            query_rows.call_args_list[4].args[0],
+        )
         self.assertIn("is_active, is_steelers", query_rows.call_args_list[4].args[0])
 
     @patch("vercel.main._query_rows")
@@ -125,11 +157,14 @@ class VercelDashboardTests(unittest.TestCase):
                 {"Field": "qb_td_int_ratio"},
                 {"Field": "is_rostered"},
                 {"Field": "roster_status_known"},
+                {"Field": "is_retired"},
+                {"Field": "retirement_status_known"},
             ],
             [{
                 "position_group": "QB",
                 "qb_td_int_ratio": 0,
                 "roster_status_known": 0,
+                "retirement_status_known": 0,
             }],
         ]
 
