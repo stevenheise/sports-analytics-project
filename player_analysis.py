@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import polars as pl
 
 OFFENSIVE_POSITION_GROUPS = ("QB", "RB", "TE", "WR")
@@ -14,6 +16,9 @@ PLAYER_VALUE_SCHEMA = {
     "position_group": pl.String,
     "games": pl.Int64,
     "seasons": pl.Int64,
+    "age_years": pl.Int64,
+    "last_season": pl.Int64,
+    "played_latest_completed_season": pl.Boolean,
     "cap_hit_m": pl.Float64,
     "estimated_cap_hit_m": pl.Float64,
     "offensive_yards": pl.Float64,
@@ -145,6 +150,23 @@ def current_steelers_roster_ids(rosters: pl.DataFrame) -> set[str]:
     )
 
 
+def player_age_years(birth_date: object, as_of: date) -> int | None:
+    """Return a player's age on a date, or None for a missing/invalid birth date."""
+    if birth_date is None:
+        return None
+    try:
+        parsed_birth_date = (
+            birth_date
+            if isinstance(birth_date, date)
+            else date.fromisoformat(str(birth_date))
+        )
+    except ValueError:
+        return None
+    return as_of.year - parsed_birth_date.year - (
+        (as_of.month, as_of.day) < (parsed_birth_date.month, parsed_birth_date.day)
+    )
+
+
 def summarize_player_value(
     player_stats: pl.DataFrame,
     contracts: pl.DataFrame,
@@ -154,6 +176,9 @@ def summarize_player_value(
     current_rostered_ids: set[str] | None = None,
     current_roster_status_ids: set[str] | None = None,
     current_retired_ids: set[str] | None = None,
+    player_directory: pl.DataFrame | None = None,
+    latest_completed_season: int | None = None,
+    as_of_date: date | None = None,
 ) -> pl.DataFrame:
     """Aggregate player production and cap hits for the selected seasons.
 
@@ -192,6 +217,37 @@ def summarize_player_value(
     selected_seasons = {int(season) for season in seasons}
     if not selected_seasons:
         return pl.DataFrame(schema=PLAYER_VALUE_SCHEMA)
+    if player_directory is not None:
+        required_player_columns = {"gsis_id", "birth_date", "last_season"}
+        missing_player_columns = sorted(
+            required_player_columns - set(player_directory.columns)
+        )
+        if missing_player_columns:
+            raise ValueError(
+                f"player directory is missing required columns: {missing_player_columns}"
+            )
+        if latest_completed_season is None:
+            raise ValueError(
+                "latest_completed_season is required with the player directory"
+            )
+        as_of = as_of_date or date.today()
+        profile_by_player: dict[str, dict[str, int | None]] = {}
+        for profile in player_directory.select(
+            "gsis_id", "birth_date", "last_season"
+        ).to_dicts():
+            player_id = profile["gsis_id"]
+            if not player_id:
+                continue
+            try:
+                last_season = int(profile["last_season"])
+            except (TypeError, ValueError):
+                last_season = None
+            profile_by_player[str(player_id)] = {
+                "age_years": player_age_years(profile["birth_date"], as_of),
+                "last_season": last_season,
+            }
+    else:
+        profile_by_player = {}
 
     cap_hits: dict[tuple[str, int, str], float] = {}
     latest_cap_hits: dict[tuple[str, int, str], float] = {}
@@ -323,6 +379,37 @@ def summarize_player_value(
         .replace_strict(latest_cap_hit_by_player, default=None, return_dtype=pl.Float64)
         .alias("estimated_cap_hit_m"),
         pl.col("player_id")
+        .replace_strict(
+            {
+                player_id: profile["age_years"]
+                for player_id, profile in profile_by_player.items()
+            },
+            default=None,
+            return_dtype=pl.Int64,
+        )
+        .alias("age_years"),
+        pl.col("player_id")
+        .replace_strict(
+            {
+                player_id: profile["last_season"]
+                for player_id, profile in profile_by_player.items()
+            },
+            default=None,
+            return_dtype=pl.Int64,
+        )
+        .alias("last_season"),
+        pl.col("player_id")
+        .replace_strict(
+            {
+                player_id: profile["last_season"] is not None
+                and profile["last_season"] >= latest_completed_season
+                for player_id, profile in profile_by_player.items()
+            },
+            default=False,
+            return_dtype=pl.Boolean,
+        )
+        .alias("played_latest_completed_season"),
+        pl.col("player_id")
         .is_in(sorted(current_steelers_ids or set()))
         .alias("is_steelers"),
         pl.col("player_id")
@@ -351,6 +438,9 @@ def summarize_player_value(
             pl.col("team").filter(pl.col("team") != "").unique().sort().str.join(", "),
             pl.col("games").sum(),
             pl.col("season").n_unique().alias("seasons"),
+            pl.col("age_years").drop_nulls().first(),
+            pl.col("last_season").drop_nulls().max(),
+            pl.col("played_latest_completed_season").any(),
             pl.col("cap_hit_m").sum(),
             pl.col("estimated_cap_hit_m").max(),
             pl.col("offensive_yards").sum(),
@@ -399,6 +489,7 @@ def rank_player_values(
         filtered = filtered.filter(
             ~pl.col("is_rostered")
             & ~pl.col("is_retired")
+            & pl.col("played_latest_completed_season")
             & (pl.col("games") > 0)
         )
     else:
@@ -434,12 +525,21 @@ def rank_player_values(
             descending=[False, True, False],
         )
         .with_columns(
-            (
+            pl.when(
+                (pl.col("estimated_cap_hit_m") * 1_000_000 > 1)
+                & is_free_agent_scope
+            )
+            .then(
                 pl.col("Rank production")
-                if is_free_agent_scope
-                else pl.col("Rank production")
+                / (pl.col("estimated_cap_hit_m") * 1_000_000).log()
+            )
+            .when(is_free_agent_scope)
+            .then(None)
+            .otherwise(
+                pl.col("Rank production")
                 / (pl.col("cap_hit_m") * 1_000_000).log()
-            ).alias("Rank score")
+            )
+            .alias("Rank score")
         )
         .with_columns(
             pl.col("Rank score")
@@ -447,7 +547,10 @@ def rank_player_values(
             .over("position_group")
             .alias("Position rank")
         )
-        .sort(["position_group", "Position rank", "player_name"])
+        .sort(
+            ["position_group", "Position rank", "player_name"],
+            nulls_last=True,
+        )
     )
     if scope == "Steelers players only":
         ranked = ranked.filter(pl.col("is_steelers"))

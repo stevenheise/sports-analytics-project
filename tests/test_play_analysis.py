@@ -23,6 +23,9 @@ def player_value_fixture() -> pl.DataFrame:
             "position_group": ["WR"],
             "games": [10],
             "seasons": [1],
+            "age_years": [28],
+            "last_season": [2025],
+            "played_latest_completed_season": [True],
             "cap_hit_m": [5.0],
             "estimated_cap_hit_m": [4.5],
             "offensive_yards": [500.0],
@@ -261,7 +264,7 @@ class SummarizePlaysTests(unittest.TestCase):
         )
 
         self.assertTrue(run_id)
-        self.assertEqual(cursor.execute.call_count, 9)
+        self.assertEqual(cursor.execute.call_count, 12)
         migration_queries = [
             call.args[0]
             for call in cursor.execute.call_args_list
@@ -274,6 +277,12 @@ class SummarizePlaysTests(unittest.TestCase):
         ))
         self.assertTrue(any(
             "ADD COLUMN estimated_cap_hit_m" in query
+            for query in migration_queries
+        ))
+        self.assertTrue(any("ADD COLUMN age_years" in query for query in migration_queries))
+        self.assertTrue(any("ADD COLUMN last_season" in query for query in migration_queries))
+        self.assertTrue(any(
+            "ADD COLUMN played_latest_completed_season" in query
             for query in migration_queries
         ))
         self.assertIn("SHOW COLUMNS", cursor.execute.call_args_list[4].args[0])
@@ -301,14 +310,14 @@ class SummarizePlaysTests(unittest.TestCase):
         )
         self.assertEqual(
             cursor.executemany.call_args_list[3].args[1][0][11:13],
-            (5.0, 0.0),
+            (5.0, 4.5),
         )
         self.assertEqual(
-            cursor.executemany.call_args_list[3].args[1][0][9],
-            4.5,
+            cursor.executemany.call_args_list[3].args[1][0][8:13],
+            (28, 2025, True, 5.0, 4.5),
         )
         self.assertEqual(
-            cursor.executemany.call_args_list[3].args[1][0][19:23],
+            cursor.executemany.call_args_list[3].args[1][0][22:26],
             (False, True, False, True),
         )
         player_insert_sql, player_insert_rows = (

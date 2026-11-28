@@ -23,7 +23,8 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Player value leaderboard", page)
         self.assertIn("Free-agent candidates", page)
         self.assertIn("Yards per game", page)
-        self.assertIn("explicitly marked retired (RET) are excluded", page)
+        self.assertIn("not explicitly marked retired (RET)", page)
+        self.assertIn("played in the latest completed season", page)
         self.assertIn("included as Unconfirmed", page)
         self.assertIn('"Roster status"', page)
         self.assertIn("historical cap hits", page)
@@ -50,6 +51,9 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Math.log(Number(record.cap_hit_m) * 1_000_000)", page)
         self.assertIn("candidates without status are labeled unconfirmed", page)
         self.assertIn("retirement filtering may miss unmarked retirees", page)
+        self.assertIn("estimated_cap_hit_m) * 1_000_000", page)
+        self.assertIn("Last season", page)
+        self.assertIn("Age", page)
         self.assertNotIn("<canvas", page)
 
     @patch("vercel.main._query_rows")
@@ -75,6 +79,9 @@ class VercelDashboardTests(unittest.TestCase):
                 {"Field": "is_retired"},
                 {"Field": "retirement_status_known"},
                 {"Field": "estimated_cap_hit_m"},
+                {"Field": "age_years"},
+                {"Field": "last_season"},
+                {"Field": "played_latest_completed_season"},
             ],
             [{
                 "player_name": "Steelers player",
@@ -87,6 +94,9 @@ class VercelDashboardTests(unittest.TestCase):
                 "is_retired": 0,
                 "retirement_status_known": 1,
                 "estimated_cap_hit_m": 2.5,
+                "age_years": 28,
+                "last_season": 2025,
+                "played_latest_completed_season": 1,
             }],
         ]
         run_id = "81bc7640-0000-4000-8000-000000000001"
@@ -105,6 +115,9 @@ class VercelDashboardTests(unittest.TestCase):
             result["player_values"][0]["estimated_cap_hit_m"],
             2.5,
         )
+        self.assertEqual(result["player_values"][0]["age_years"], 28)
+        self.assertTrue(result["player_values"][0]["played_latest_completed_season"])
+        self.assertTrue(result["player_profile_available"])
         self.assertEqual(query_rows.call_count, 5)
         self.assertEqual(query_rows.call_args_list[0].args[1], (run_id,))
         self.assertIn("SHOW COLUMNS", query_rows.call_args_list[3].args[0])
@@ -151,6 +164,13 @@ class VercelDashboardTests(unittest.TestCase):
             "NULL AS estimated_cap_hit_m",
             query_rows.call_args_list[4].args[0],
         )
+        self.assertIn("NULL AS age_years", query_rows.call_args_list[4].args[0])
+        self.assertIn("NULL AS last_season", query_rows.call_args_list[4].args[0])
+        self.assertIn(
+            "0 AS played_latest_completed_season",
+            query_rows.call_args_list[4].args[0],
+        )
+        self.assertFalse(result["player_profile_available"])
         self.assertIn("is_active, is_steelers", query_rows.call_args_list[4].args[0])
 
     @patch("vercel.main._query_rows")

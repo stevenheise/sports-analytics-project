@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from math import log
 
 import polars as pl
@@ -9,6 +10,7 @@ from player_analysis import (
     current_rostered_player_ids,
     current_roster_status_ids,
     current_steelers_roster_ids,
+    player_age_years,
     rank_player_values,
     summarize_player_value,
 )
@@ -37,6 +39,13 @@ class SummarizePlayerValueTests(unittest.TestCase):
                 "def_tackles_solo": [0, 0, 10, 0],
                 "def_tackle_assists": [0, 0, 5, 0],
                 "def_sacks": [0, 0, 3, 0],
+            }
+        )
+        self.player_directory = pl.DataFrame(
+            {
+                "gsis_id": ["qb1", "wr1", "db1", "rb1"],
+                "birth_date": ["1990-01-01", "1995-06-15", "1992-12-01", None],
+                "last_season": [2025, 2025, 2025, 2025],
             }
         )
         history_type = pl.List(
@@ -77,6 +86,9 @@ class SummarizePlayerValueTests(unittest.TestCase):
             [2024],
             current_steelers_ids={"db1"},
             current_active_ids={"qb1", "db1"},
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
+            as_of_date=date(2026, 11, 27),
         )
         by_player = {row["player_id"]: row for row in result.to_dicts()}
 
@@ -96,6 +108,9 @@ class SummarizePlayerValueTests(unittest.TestCase):
         self.assertTrue(by_player["db1"]["is_steelers"])
         self.assertTrue(by_player["qb1"]["is_active"])
         self.assertFalse(by_player["wr1"]["is_active"])
+        self.assertEqual(by_player["qb1"]["age_years"], 36)
+        self.assertIsNone(by_player["rb1"]["age_years"])
+        self.assertEqual(by_player["qb1"]["last_season"], 2025)
 
     def test_current_steelers_roster_uses_latest_week_and_roster_statuses(self) -> None:
         rosters = pl.DataFrame(
@@ -135,13 +150,15 @@ class SummarizePlayerValueTests(unittest.TestCase):
 
         self.assertEqual(current_retired_player_ids(rosters), {"retired"})
 
-    def test_free_agent_candidates_use_production_without_cap_hit(self) -> None:
+    def test_free_agent_candidates_use_estimated_cap_hit_for_score(self) -> None:
         players = summarize_player_value(
             self.stats,
             self.contracts,
             [2024],
             current_rostered_ids={"qb1", "db1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
         )
 
         ranked = rank_player_values(
@@ -155,10 +172,45 @@ class SummarizePlayerValueTests(unittest.TestCase):
 
         self.assertEqual(set(by_player), {"wr1", "rb1"})
         self.assertEqual(by_player["rb1"]["cap_hit_m"], 0.0)
-        self.assertEqual(by_player["rb1"]["Rank score"], 25.0)
+        self.assertIsNone(by_player["rb1"]["Rank score"])
+        self.assertIsNone(by_player["rb1"]["Position rank"])
         self.assertEqual(by_player["wr1"]["Rank production"], 50.0)
+        self.assertAlmostEqual(
+            by_player["wr1"]["Rank score"],
+            50.0 / log(5_000_000),
+        )
         self.assertTrue(by_player["rb1"]["roster_status_known"])
         self.assertTrue(by_player["rb1"]["retirement_status_known"])
+
+    def test_free_agent_candidates_require_recent_season_activity(self) -> None:
+        old_player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "qb1")
+            .then(2022)
+            .otherwise(pl.col("last_season"))
+            .alias("last_season")
+        )
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            player_directory=old_player_directory,
+            latest_completed_season=2025,
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("QB",),
+            "offensive_yards",
+            0,
+            "Free-agent candidates",
+        )
+
+        self.assertTrue(ranked.is_empty())
+
+    def test_player_age_calculates_birthday_boundary(self) -> None:
+        self.assertEqual(player_age_years("2000-11-27", date(2026, 11, 27)), 26)
+        self.assertEqual(player_age_years("2000-11-28", date(2026, 11, 27)), 25)
+        self.assertIsNone(player_age_years(None, date(2026, 11, 27)))
 
     def test_free_agent_candidates_exclude_retired_players(self) -> None:
         players = summarize_player_value(
@@ -168,6 +220,8 @@ class SummarizePlayerValueTests(unittest.TestCase):
             current_rostered_ids={"qb1", "db1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
             current_retired_ids={"wr1"},
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
         )
 
         ranked = rank_player_values(
@@ -185,6 +239,8 @@ class SummarizePlayerValueTests(unittest.TestCase):
             self.stats,
             self.contracts,
             [2024],
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
         )
 
         ranked = rank_player_values(
@@ -207,6 +263,8 @@ class SummarizePlayerValueTests(unittest.TestCase):
             [2024],
             current_rostered_ids={"qb1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
         )
 
         ranked = rank_player_values(
@@ -239,6 +297,8 @@ class SummarizePlayerValueTests(unittest.TestCase):
             [2024],
             current_rostered_ids=set(),
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
         )
 
         self.assertEqual(players.height, self.stats.height)

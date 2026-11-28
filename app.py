@@ -53,6 +53,12 @@ def load_contracts() -> pl.DataFrame:
 
 
 @st.cache_data(show_spinner=False, ttl=24 * 60 * 60)
+def load_player_directory() -> pl.DataFrame:
+    """Load current player profiles, including birth dates and last played season."""
+    return nfl.load_players()
+
+
+@st.cache_data(show_spinner=False, ttl=24 * 60 * 60)
 def load_current_rosters() -> pl.DataFrame:
     """Load current-season roster snapshots for player status."""
     return nfl.load_rosters(nfl.get_current_season())
@@ -165,6 +171,7 @@ def _render_player_leaderboard(
     display_columns = [
         "Position rank",
         "player_name",
+        "age_years",
         "team",
         "position_group",
         "games",
@@ -173,6 +180,7 @@ def _render_player_leaderboard(
     ]
     display_names = {
         "player_name": "Player",
+        "age_years": "Age",
         "team": "Team(s)",
         "position_group": "Position",
         "games": "Games",
@@ -180,9 +188,18 @@ def _render_player_leaderboard(
         "Rank production": value_label,
     }
     if is_free_agent_board:
-        display_columns.extend(["candidate_status", "estimated_cap_hit_m"])
+        display_columns.extend(
+            [
+                "last_season",
+                "Rank score",
+                "candidate_status",
+                "estimated_cap_hit_m",
+            ]
+        )
         display_names.update(
             {
+                "last_season": "Last season",
+                "Rank score": "Cap-efficiency score",
                 "candidate_status": "Roster status",
                 "estimated_cap_hit_m": "Estimated cap hit ($M)",
             }
@@ -196,7 +213,20 @@ def _render_player_leaderboard(
                 "is_steelers": "Steelers player",
             }
         )
-    display = ranked.select(display_columns).rename(display_names)
+    display = ranked.with_columns(
+        pl.when(
+            pl.col("estimated_cap_hit_m").is_null()
+            | (pl.col("estimated_cap_hit_m") <= 0)
+        )
+        .then(pl.lit("Not ranked (no estimate)"))
+        .otherwise(pl.lit("Ranked"))
+        .alias("Ranking status")
+    ).select(
+        [
+            *display_columns,
+            *(["Ranking status"] if is_free_agent_board else []),
+        ]
+    ).rename(display_names)
     column_config = {value_label: st.column_config.NumberColumn(format="%.2f")}
     if is_free_agent_board:
         column_config["Estimated cap hit ($M)"] = st.column_config.NumberColumn(
@@ -205,6 +235,10 @@ def _render_player_leaderboard(
                 "Latest recorded annual cap hit in the historical contract data; "
                 "a reference estimate, not a market valuation."
             ),
+        )
+        column_config["Cap-efficiency score"] = st.column_config.NumberColumn(
+            format="%.4f",
+            help="Per-game production divided by the natural log of estimated cap hit in dollars.",
         )
     else:
         column_config.update(
@@ -347,9 +381,10 @@ def main() -> None:
     if charting_seasons:
         with st.spinner("Loading FTN charting labels for screen passes…"):
             ftn = load_ftn_charting(charting_seasons)
-    with st.spinner("Loading leaguewide player stats and contract cap hits…"):
+    with st.spinner("Loading player stats, profiles, contract cap hits, and rosters…"):
         player_stats = load_player_stats(season_key)
         contracts = load_contracts()
+        player_directory = load_player_directory()
         current_rosters = load_current_rosters()
     current_active_ids = current_active_player_ids(current_rosters)
     current_rostered_ids = current_rostered_player_ids(current_rosters)
@@ -365,6 +400,8 @@ def main() -> None:
         current_rostered_ids=current_rostered_ids,
         current_roster_status_ids=current_roster_ids,
         current_retired_ids=current_retired_ids,
+        player_directory=player_directory,
+        latest_completed_season=nfl.get_current_season() - 1,
     )
     summary = summarize_plays(
         pbp, list(season_key), down=selected_down, ftn=ftn
@@ -508,14 +545,17 @@ def main() -> None:
             This scouting list includes players with production in the selected
             seasons who are **not listed on an active, reserve, or practice-squad
             roster** in the latest snapshot. Players explicitly marked retired
-            (`RET`) are excluded. Players without a status in the snapshot are
-            included as **Unconfirmed** because the feed cannot establish their
-            current availability; some may have retired or signed elsewhere.
+            (`RET`) and players who did not play in the latest completed season
+            are excluded. The player directory incorrectly labels some retired
+            players as active, so the latest-season requirement also filters
+            stale profiles such as Tom Brady and Ben Roethlisberger. Players
+            without roster status are included as **Unconfirmed**.
 
             Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided
             by games played; QB TD/INT remains a ratio. Rankings are within
-            position group, and equal per-game production is not broken by games
-            played. The estimated cap hit shown is the player's latest
+            position group using per-game production divided by the natural log
+            of estimated cap hit in dollars. Candidates without an estimate stay
+            visible but are unranked. The estimated cap hit shown is the player's latest
             recorded annual cap hit in historical contract data; it is not a
             market valuation or guaranteed future contract amount. Use the
             minimum-games control to reduce small-sample results.

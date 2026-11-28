@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS {PLAYER_VALUES_TABLE_NAME} (
     position_group VARCHAR(8) NOT NULL,
     games INT UNSIGNED NOT NULL,
     seasons_count TINYINT UNSIGNED NOT NULL,
+    age_years TINYINT UNSIGNED NULL,
+    last_season SMALLINT UNSIGNED NULL,
+    played_latest_completed_season BOOLEAN NOT NULL DEFAULT FALSE,
     cap_hit_m DECIMAL(12, 3) NOT NULL,
     estimated_cap_hit_m DECIMAL(12, 3) NULL,
     offensive_yards BIGINT NOT NULL,
@@ -274,6 +277,9 @@ def save_analysis_summaries(
             row["position_group"],
             row["games"],
             row["seasons"],
+            row["age_years"],
+            row["last_season"],
+            row["played_latest_completed_season"],
             row["cap_hit_m"],
             row["estimated_cap_hit_m"],
             row["offensive_yards"],
@@ -332,13 +338,14 @@ def save_analysis_summaries(
             f"""
             INSERT INTO {PLAYER_VALUES_TABLE_NAME} (
                 run_id, seasons, player_id, player_name, team, position_group,
-                games, seasons_count, cap_hit_m, estimated_cap_hit_m,
+                games, seasons_count, age_years, last_season,
+                played_latest_completed_season, cap_hit_m, estimated_cap_hit_m,
                 offensive_yards, offensive_touchdowns, qb_td_int_ratio,
                 tackles, sacks, defensive_interceptions,
                 forced_fumbles, fumble_recoveries, defensive_takeaways,
                 is_active, is_steelers, is_rostered, roster_status_known,
                 is_retired, retirement_status_known, saved_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             player_value_rows,
         ),
@@ -364,6 +371,12 @@ def save_analysis_summaries(
                 ("is_retired", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("retirement_status_known", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("estimated_cap_hit_m", "DECIMAL(12, 3) NULL"),
+                ("age_years", "TINYINT UNSIGNED NULL"),
+                ("last_season", "SMALLINT UNSIGNED NULL"),
+                (
+                    "played_latest_completed_season",
+                    "BOOLEAN NOT NULL DEFAULT FALSE",
+                ),
             ):
                 if column_name not in existing_columns:
                     cursor.execute(

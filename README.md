@@ -28,7 +28,8 @@ game (including yards, touchdowns, tackles, sacks, and takeaways), except the QB
 TD/INT ratio, which remains a ratio. Rank score is per-game production divided
 by the natural logarithm of cap hit in actual dollars. Rankings are within the
 same position group. The default minimum is 16 games to reduce tiny-sample
-spikes. Steelers players are marked in the
+spikes. Player age is calculated as of the date the summary is generated when
+a birth date is available. Steelers players are marked in the
 leaguewide rankings and can be filtered. Offensive line and special-teams
 positions are not scored because the source does not provide equivalent
 individual production measures for those groups. This is a descriptive cap-hit
@@ -43,17 +44,21 @@ Production still covers the selected historical seasons.
 
 The Free Agents page is a scouting shortlist of **free-agent candidates**:
 players with production in the selected seasons who are not listed on an
-active, reserve, or practice-squad roster in the latest snapshot. Players
-explicitly marked retired (`RET`) are excluded. Players without a status in the
+active, reserve, or practice-squad roster in the latest snapshot. Candidates
+must also have played in the latest completed season, and players explicitly
+marked retired (`RET`) are excluded. Players without a status in the
 snapshot are included but labeled **Unconfirmed**; some may have retired or
 signed elsewhere because the roster data does not establish their current
 availability. This is not a verified transaction feed. Yards, non-QB
 touchdowns, tackles, sacks, and takeaways are divided by games played; the QB
-TD/INT ratio remains a ratio. Rankings are within position group and do not
-adjust for cap hits. Equal per-game production is not broken by games played.
+TD/INT ratio remains a ratio. Rankings are within position group and use the
+same production-to-logarithmic-cap-hit score as the other boards, using the
+estimated cap hit below. Candidates without a positive estimate remain visible
+but are unranked. Equal per-game production is not broken by games played.
 The estimated cap hit is the player's latest recorded annual cap hit in
 historical contract data; it is a reference estimate, not a market valuation
-or guaranteed future contract amount. Save a new run to capture roster,
+or guaranteed future contract amount. Age is shown when a birth date is
+available. Save a new run to capture age, latest-season activity, roster,
 retirement, and latest contract cap-hit data.
 
 The defensive takeaways table compares interceptions and sack-fumbles forced

@@ -247,7 +247,7 @@
         <section class="panel">
           <div class="panel-heading">
             <h2>Player value leaderboard</h2>
-            <p class="description">Rank scores divide selected production per game by ln(cap hit in actual dollars); quarterbacks use a smoothed passing TD/INT ratio. Free-agent candidates are ranked by per-game production, with estimated cap hit shown separately from the latest recorded annual value.</p>
+            <p class="description">Rank scores divide per-game production by ln(annual cap hit in actual dollars); quarterbacks use a smoothed passing TD/INT ratio. Free-agent candidates use their latest recorded annual cap hit as an estimate; candidates without an estimate remain visible but are unranked.</p>
           </div>
           <div class="player-controls" aria-label="Player value filters">
             <label for="player-side">Side of ball
@@ -366,6 +366,7 @@
       let savedPlayerValues = [];
       let rosterStatusAvailable = false;
       let retirementStatusAvailable = false;
+      let playerProfileAvailable = false;
 
       function showPage() {
         const page = window.location.hash.slice(1) || "overview";
@@ -399,7 +400,8 @@
           "tackles",
           "sacks",
           "defensive_takeaways",
-        ].includes(metric);
+        ].includes(metric)
+          && !(metric === "offensive_touchdowns" && record.position_group === "QB");
         return usesPerGame
           ? (Number(record.games) > 0 ? total / Number(record.games) : 0)
           : total;
@@ -443,7 +445,7 @@
         if (sacksOption) sacksOption.textContent = "Sacks per game";
         if (takeawaysOption) takeawaysOption.textContent = "Takeaways per game";
         playerValueNote.textContent = isFreeAgentBoard
-          ? "Candidates are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot. Players explicitly marked retired (RET) are excluded. Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
+          ? "Candidates played in the latest completed season, are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot, and are not explicitly marked retired (RET). Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Age is shown when a birth date is available. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
           : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Yards, non-QB touchdowns, tackles, sacks, and takeaways are per game in every player scope; QB TD/INT remains a ratio. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Rank scores divide per-game production by the natural log of cap hit in dollars. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
@@ -452,6 +454,7 @@
             && (isFreeAgentBoard
               ? !Boolean(Number(record.is_rostered))
                 && !Boolean(Number(record.is_retired))
+                && Boolean(Number(record.played_latest_completed_season))
               : Number(record.cap_hit_m) * 1_000_000 > 1)
             && (playerScope.value !== "active" || Boolean(Number(record.is_active)))
             && productionValue(record, metric, isFreeAgentBoard) > 0)
@@ -459,7 +462,9 @@
             ...record,
             production: productionValue(record, metric, isFreeAgentBoard),
             score: isFreeAgentBoard
-              ? productionValue(record, metric, isFreeAgentBoard)
+              ? Number(record.estimated_cap_hit_m) > 0
+                ? productionValue(record, metric, isFreeAgentBoard) / Math.log(Number(record.estimated_cap_hit_m) * 1_000_000)
+                : null
               : productionValue(record, metric, isFreeAgentBoard) / Math.log(Number(record.cap_hit_m) * 1_000_000),
           }));
         const grouped = new Map();
@@ -470,10 +475,14 @@
         const ranked = [];
         for (const group of groups) {
           const groupRows = (grouped.get(group) || []).sort((left, right) =>
-            right.score - left.score
+            (right.score ?? -Infinity) - (left.score ?? -Infinity)
               || left.player_name.localeCompare(right.player_name)
           );
-          groupRows.forEach((record, index) => ranked.push({ ...record, position_rank: index + 1 }));
+          let rank = 0;
+          groupRows.forEach((record) => {
+            if (record.score !== null) rank += 1;
+            ranked.push({ ...record, position_rank: record.score === null ? null : rank });
+          });
         }
         const positionFilter = playerPosition.value;
         const scopeRows = ranked.filter((record) =>
@@ -486,9 +495,13 @@
 
       function renderPlayerBars(rows, metric, isFreeAgentBoard) {
         playerBars.replaceChildren();
-        const leaders = rows.filter((record) => record.position_rank <= 5);
+        const leaders = rows.filter((record) =>
+          record.score !== null && record.position_rank <= 5
+        );
         if (leaders.length === 0) {
-          playerBars.textContent = "No players with matching production and roster/cap data.";
+          playerBars.textContent = isFreeAgentBoard && !playerProfileAvailable
+            ? "This saved run lacks player profiles. Save a new run to show ages and filter inactive players."
+            : "No players with matching production and roster/cap data.";
           return;
         }
         const maxValue = Math.max(...leaders.map((record) => record.score), 0);
@@ -530,8 +543,8 @@
         playerValueTable.replaceChildren();
         const table = document.createElement("table");
         const headings = isFreeAgentBoard
-          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Roster status", "Estimated cap hit ($M)"]
-          : ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Score"];
+          ? ["Rank", "Player", "Age", "Last season", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Roster status", "Estimated cap hit ($M)", "Score"]
+          : ["Rank", "Player", "Age", "Team(s)", "Pos.", "Games", "Cap hit ($M)", metric === "offensive_yards" ? "Yards per game" : metric === "offensive_touchdowns" ? "TDs per game (QB: TD/INT ratio)" : metric === "tackles" ? "Tackles per game" : metric === "sacks" ? "Sacks per game" : metric === "defensive_takeaways" ? "Takeaways per game" : "Production", "Score"];
         const header = document.createElement("thead");
         const headerRow = document.createElement("tr");
         for (const heading of headings) {
@@ -549,8 +562,10 @@
             ? `TD/INT ${Number(record.production).toFixed(2)}`
             : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(record.production);
           const values = isFreeAgentBoard ? [
-            record.position_rank,
+            record.position_rank ?? "Unranked",
             record.player_name,
+            record.age_years ?? "—",
+            record.last_season ?? "—",
             record.team,
             record.position_group,
             Number(record.games).toLocaleString(),
@@ -562,9 +577,11 @@
             record.estimated_cap_hit_m === null || record.estimated_cap_hit_m === undefined
               ? "—"
               : `$${Number(record.estimated_cap_hit_m).toFixed(2)}`,
+            record.score === null ? "Not ranked" : Number(record.score).toFixed(3),
           ] : [
             record.position_rank,
             record.player_name,
+            record.age_years ?? "—",
             record.team,
             record.position_group,
             Number(record.games).toLocaleString(),
@@ -689,6 +706,13 @@
           retirementStatusAvailable = Boolean(payload.retirement_status_available);
           renderPlayerValues(payload.player_values);
           const runWarnings = [];
+          playerProfileAvailable = Boolean(payload.player_profile_available);
+          if (!playerProfileAvailable) {
+            runWarnings.push("player ages and inactive-player filtering need a fresh saved run");
+          }
+          if (!playerProfileAvailable) {
+            runWarnings.push("player ages and recent-season eligibility need a fresh saved run");
+          }
           if (!payload.qb_td_int_ratio_available) {
             runWarnings.push("QB TD/INT ratios need a fresh saved run");
           }

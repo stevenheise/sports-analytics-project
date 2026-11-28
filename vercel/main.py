@@ -203,10 +203,20 @@ def get_run(run_id: str) -> dict[str, object]:
         if "estimated_cap_hit_m" in column_names
         else "NULL AS estimated_cap_hit_m"
     )
+    age_column = "age_years" if "age_years" in column_names else "NULL AS age_years"
+    last_season_column = (
+        "last_season" if "last_season" in column_names else "NULL AS last_season"
+    )
+    recent_season_column = (
+        "played_latest_completed_season"
+        if "played_latest_completed_season" in column_names
+        else "0 AS played_latest_completed_season"
+    )
     player_values = _query_rows(
         f"""
         SELECT player_id, player_name, team, position_group, games,
-               seasons_count AS seasons, cap_hit_m, {estimated_cap_hit_column},
+               seasons_count AS seasons, {age_column}, {last_season_column},
+               {recent_season_column}, cap_hit_m, {estimated_cap_hit_column},
                offensive_yards,
                offensive_touchdowns, {qb_ratio_column}, tackles, sacks,
                defensive_interceptions, forced_fumbles, fumble_recoveries,
@@ -228,6 +238,7 @@ def get_run(run_id: str) -> dict[str, object]:
     retirement_status_available = has_retirement_status and any(
         bool(row["retirement_status_known"]) for row in player_values
     )
+    player_profile_available = "age_years" in column_names
     return {
         "run_id": canonical_run_id,
         "touchdown_summary": touchdown,
@@ -237,4 +248,5 @@ def get_run(run_id: str) -> dict[str, object]:
         "qb_td_int_ratio_available": qb_ratio_available,
         "roster_status_available": roster_status_available,
         "retirement_status_available": retirement_status_available,
+        "player_profile_available": player_profile_available,
     }
