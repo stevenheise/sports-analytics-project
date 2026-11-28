@@ -432,18 +432,14 @@
         const yardsOption = [...playerMetric.options].find((option) => option.value === "offensive_yards");
         if (yardsOption) yardsOption.textContent = isFreeAgentBoard ? "Yards per game" : "Yards";
         playerValueNote.textContent = isFreeAgentBoard
-          ? "Candidates have a recorded status in the latest saved roster snapshot and are not listed on an active, reserve, or practice-squad roster. Players marked retired (RET) are excluded. Offensive yards and defensive tackles are divided by games played; other metrics use selected-season totals. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount. Status can change after the snapshot, so this is not a verified transaction list."
+          ? "Candidates are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot. Players explicitly marked retired (RET) are excluded. Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Offensive yards and defensive tackles are divided by games played; other metrics use selected-season totals. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
           : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Defensive tackle rankings use tackles per game; sacks and takeaways use selected-season totals. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
             && Number(record.games) >= Number(playerMinGames.value)
             && (!isFreeAgentBoard || Number(record.games) > 0)
             && (isFreeAgentBoard
-              ? rosterStatusAvailable
-                && retirementStatusAvailable
-                && Boolean(Number(record.roster_status_known))
-                && Boolean(Number(record.retirement_status_known))
-                && !Boolean(Number(record.is_rostered))
+              ? !Boolean(Number(record.is_rostered))
                 && !Boolean(Number(record.is_retired))
               : Number(record.cap_hit_m) * 1_000_000 > 1)
             && (playerScope.value !== "active" || Boolean(Number(record.is_active)))
@@ -524,7 +520,7 @@
         playerValueTable.replaceChildren();
         const table = document.createElement("table");
         const headings = isFreeAgentBoard
-          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "tackles" ? "Tackles per game" : "Production", "Estimated cap hit ($M)"]
+          ? ["Rank", "Player", "Past team(s)", "Pos.", "Games", "Seasons", metric === "offensive_yards" ? "Yards per game" : metric === "tackles" ? "Tackles per game" : "Production", "Roster status", "Estimated cap hit ($M)"]
           : ["Rank", "Player", "Team(s)", "Pos.", "Games", "Cap hit ($M)", "Production", "Score"];
         const header = document.createElement("thead");
         const headerRow = document.createElement("tr");
@@ -550,6 +546,9 @@
             Number(record.games).toLocaleString(),
             Number(record.seasons).toLocaleString(),
             productionLabel,
+            Boolean(Number(record.roster_status_known)) && Boolean(Number(record.retirement_status_known))
+              ? "Confirmed not rostered"
+              : "Unconfirmed",
             record.estimated_cap_hit_m === null || record.estimated_cap_hit_m === undefined
               ? "—"
               : `$${Number(record.estimated_cap_hit_m).toFixed(2)}`,

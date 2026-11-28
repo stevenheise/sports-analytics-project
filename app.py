@@ -142,9 +142,11 @@ def _render_player_leaderboard(
         st.caption(
             f"Top five per group · {metric_label}, ranked within each position group. "
             "Offensive yards and defensive tackles are per game; other metrics use "
-            "selected-season totals. Players marked RET in the latest roster "
-            "snapshot are excluded. Estimated cap hit uses the latest recorded "
-            "annual cap hit and is not a market valuation."
+            "selected-season totals. Players explicitly marked RET in the latest roster "
+            "snapshot are excluded. Players with no latest roster status are "
+            "included but labeled Unconfirmed; some may no longer be active. "
+            "Estimated cap hit uses the latest recorded annual cap hit and is "
+            "not a market valuation."
         )
     else:
         st.caption(
@@ -187,8 +189,13 @@ def _render_player_leaderboard(
         "Rank production": value_label,
     }
     if is_free_agent_board:
-        display_columns.append("estimated_cap_hit_m")
-        display_names["estimated_cap_hit_m"] = "Estimated cap hit ($M)"
+        display_columns.extend(["candidate_status", "estimated_cap_hit_m"])
+        display_names.update(
+            {
+                "candidate_status": "Roster status",
+                "estimated_cap_hit_m": "Estimated cap hit ($M)",
+            }
+        )
     else:
         display_columns.extend(["Rank score", "cap_hit_m", "is_steelers"])
         display_names.update(
@@ -508,11 +515,11 @@ def main() -> None:
         st.markdown(
             """
             This scouting list includes players with production in the selected
-            seasons who have a status in the latest roster snapshot but are
-            **not listed on an active, reserve, or practice-squad roster**.
-            Players marked retired (`RET`) in that snapshot are excluded. Players
-            without a status in the snapshot are not listed, and status may have
-            changed since the snapshot.
+            seasons who are **not listed on an active, reserve, or practice-squad
+            roster** in the latest snapshot. Players explicitly marked retired
+            (`RET`) are excluded. Players without a status in the snapshot are
+            included as **Unconfirmed** because the feed cannot establish their
+            current availability; some may have retired or signed elsewhere.
 
             Offensive yards are averaged per game played. Other metrics use
             selected-season production totals, except defensive tackles, which

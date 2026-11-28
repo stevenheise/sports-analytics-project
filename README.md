@@ -41,18 +41,18 @@ Production still covers the selected historical seasons. Defensive tackle
 rankings use tackles per game in every scope.
 
 The Free Agents page is a scouting shortlist of **free-agent candidates**:
-players with production in the selected seasons who have a status in the latest
-roster snapshot but are not listed on an active, reserve, or practice-squad
-roster. Players marked retired (`RET`) in that snapshot are excluded. Players
-without a status in the snapshot are also excluded, so this is not a verified
-transaction feed; roster status may change after the snapshot. Offensive yards
-and defensive tackles are divided by games played, while other metrics use
+players with production in the selected seasons who are not listed on an
+active, reserve, or practice-squad roster in the latest snapshot. Players
+explicitly marked retired (`RET`) are excluded. Players without a status in the
+snapshot are included but labeled **Unconfirmed**; some may have retired or
+signed elsewhere because the roster data does not establish their current
+availability. This is not a verified transaction feed. Offensive yards and
+defensive tackles are divided by games played, while other metrics use
 selected-season totals. Rankings are within position group and do not adjust
 for cap hits. The estimated cap hit is the player's latest recorded annual cap
 hit in historical contract data; it is a reference estimate, not a market
 valuation or guaranteed future contract amount. Save a new run to capture
-roster, retirement, and latest contract cap-hit data; older runs without current
-roster and retirement fields cannot produce a free-agent list.
+roster, retirement, and latest contract cap-hit data.
 
 The defensive takeaways table compares interceptions and sack-fumbles forced
 per opposing pass play by FTN's charted blitzer count (none, one, or two-plus).

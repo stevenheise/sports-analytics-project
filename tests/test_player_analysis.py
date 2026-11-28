@@ -180,6 +180,26 @@ class SummarizePlayerValueTests(unittest.TestCase):
 
         self.assertEqual(ranked.get_column("player_id").to_list(), ["rb1"])
 
+    def test_free_agent_candidates_include_unknown_status_as_unconfirmed(self) -> None:
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("WR", "RB"),
+            "offensive_yards",
+            0,
+            "Free-agent candidates",
+        )
+
+        self.assertEqual(set(ranked.get_column("player_id").to_list()), {"wr1", "rb1"})
+        self.assertTrue(
+            (ranked.get_column("candidate_status") == "Unconfirmed").all()
+        )
+
     def test_free_agent_defensive_tackles_are_ranked_per_game(self) -> None:
         players = summarize_player_value(
             self.stats,

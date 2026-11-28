@@ -397,9 +397,7 @@ def rank_player_values(
     )
     if is_free_agent_scope:
         filtered = filtered.filter(
-            pl.col("roster_status_known")
-            & pl.col("retirement_status_known")
-            & ~pl.col("is_rostered")
+            ~pl.col("is_rostered")
             & ~pl.col("is_retired")
             & (pl.col("games") > 0)
         )
@@ -447,4 +445,14 @@ def rank_player_values(
     )
     if scope == "Steelers players only":
         ranked = ranked.filter(pl.col("is_steelers"))
+    if is_free_agent_scope:
+        ranked = ranked.with_columns(
+            pl.when(
+                pl.col("roster_status_known")
+                & pl.col("retirement_status_known")
+            )
+            .then(pl.lit("Confirmed not rostered"))
+            .otherwise(pl.lit("Unconfirmed"))
+            .alias("candidate_status")
+        )
     return ranked
