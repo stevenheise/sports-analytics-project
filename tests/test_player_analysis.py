@@ -234,6 +234,27 @@ class SummarizePlayerValueTests(unittest.TestCase):
 
         self.assertEqual(ranked.get_column("player_id").to_list(), ["rb1"])
 
+    def test_free_agent_candidates_exclude_players_over_35(self) -> None:
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            player_directory=self.player_directory,
+            latest_completed_season=2025,
+            as_of_date=date(2026, 11, 27),
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("QB", "WR", "RB"),
+            "offensive_yards",
+            0,
+            "Free-agent candidates",
+        )
+
+        self.assertNotIn("qb1", ranked.get_column("player_id").to_list())
+        self.assertIn("rb1", ranked.get_column("player_id").to_list())
+
     def test_free_agent_candidates_include_unknown_status_as_unconfirmed(self) -> None:
         players = summarize_player_value(
             self.stats,

@@ -490,6 +490,7 @@ def rank_player_values(
             ~pl.col("is_rostered")
             & ~pl.col("is_retired")
             & pl.col("played_latest_completed_season")
+            & (pl.col("age_years").is_null() | (pl.col("age_years") <= 35))
             & (pl.col("games") > 0)
         )
     else:

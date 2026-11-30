@@ -14,10 +14,9 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("/api/runs", paths)
         self.assertIn("/api/runs/{run_id}", paths)
 
-    def test_dashboard_returns_the_tables_only_page(self) -> None:
+    def test_dashboard_returns_the_responsive_player_and_game_analysis_page(self) -> None:
         page = dashboard()
 
-        self.assertIn("Touchdown rate by distance to goal", page)
         self.assertIn("Win rate by turnover margin", page)
         self.assertIn("Defensive takeaways by blitz count", page)
         self.assertIn("Player value leaderboard", page)
@@ -25,7 +24,7 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Yards per game", page)
         self.assertIn("not explicitly marked retired (RET)", page)
         self.assertIn("played in the latest completed season", page)
-        self.assertIn("included as Unconfirmed", page)
+        self.assertIn("labeled Unconfirmed", page)
         self.assertIn('"Roster status"', page)
         self.assertIn("historical cap hits", page)
         self.assertIn("Tackles per game", page)
@@ -44,8 +43,14 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn('["defensive_takeaways", "Takeaways per game"]', page)
         self.assertIn('value="active">Currently active players', page)
         self.assertIn('data-page-link="players"', page)
-        self.assertIn('data-page-link="free-agents"', page)
-        self.assertIn('id="touchdowns-page"', page)
+        self.assertNotIn('data-page-link="free-agents"', page)
+        self.assertNotIn('data-page-link="touchdowns"', page)
+        self.assertNotIn('id="touchdowns-page"', page)
+        self.assertIn('<option value="free-agents">Free-agent candidates</option>', page)
+        self.assertIn("Number(record.age_years) <= 35", page)
+        self.assertIn("Saved run controls", page)
+        self.assertIn("table-layout: fixed", page)
+        self.assertIn("overflow-x: hidden", page)
         self.assertIn('id="turnovers-page"', page)
         self.assertIn('id="defense-page"', page)
         self.assertIn("Math.log(Number(record.cap_hit_m) * 1_000_000)", page)

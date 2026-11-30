@@ -1,21 +1,21 @@
 # Steelers Sports Analytics Project
 
-## Steelers Touchdown Rate Analyzer
+## Steelers Analytics Dashboard
 
-This Streamlit app analyzes real NFL play-by-play data from nflverse, loaded with
-[`nflreadpy`](https://github.com/nflverse/nflreadpy). It groups Steelers pass and
-rush plays by **yards from the opponent's goal line** and classifies them as
-inside/outside runs, middle/sideline passes, or charted screen passes. It reports
-plays, touchdowns, and touchdown rate for each category and distance band.
-Touchdown rate means touchdowns divided by qualifying plays in that band.
+This Streamlit app analyzes NFL player statistics, roster status, cap hits, and
+Steelers game trends using data from nflverse, loaded with
+[`nflreadpy`](https://github.com/nflverse/nflreadpy). The dashboard focuses on
+player value, turnover-margin outcomes, and defensive takeaways by charted blitz
+count. It no longer displays the distance-based touchdown analysis page.
 
 The dashboard also compares Steelers win rates across turnover-margin bands
 (from losing the turnover battle by 3+ to winning it by 3+). Turnovers here are
 interceptions and lost fumbles on pass/run plays. That comparison uses all downs
 in the selected seasons and reports wins divided by games, with ties counted as
 non-wins; it is descriptive, not evidence that turnovers caused the result.
-The dashboard presents the touchdown, turnover-margin, and defensive takeaway
-summaries as tables.
+Turnover-margin outcomes and defensive takeaways are presented as tables. The
+distance-based touchdown summary is no longer shown in the dashboard, but remains
+part of the local save operation for compatibility with existing saved data.
 
 The player-value view compares leaguewide player production with annual cap
 hits across the selected seasons. Offense ranks QBs by passing plus rushing
@@ -40,13 +40,15 @@ listed Pittsburgh roster (active, reserve, or practice squad) when the summary
 is generated, not everyone who appeared on a past Steelers roster.
 The leaderboard also offers a currently active players scope across the league,
 using players listed as active on the latest roster week when the run is saved.
-Production still covers the selected historical seasons.
+Production covers the selected seasons, including the current season-to-date by
+default.
 
-The Free Agents page is a scouting shortlist of **free-agent candidates**:
+The Player Value page includes a **free-agent candidates** scope:
 players with production in the selected seasons who are not listed on an
 active, reserve, or practice-squad roster in the latest snapshot. Candidates
-must also have played in the latest completed season, and players explicitly
-marked retired (`RET`) are excluded. Players without a status in the
+must be age 35 or younger when age is available, must also have played in the
+latest completed season, and players explicitly marked retired (`RET`) are
+excluded. Players without a status in the
 snapshot are included but labeled **Unconfirmed**; some may have retired or
 signed elsewhere because the roster data does not establish their current
 availability. This is not a verified transaction feed. Yards, non-QB
@@ -88,27 +90,18 @@ data set before opening the app, run:
 python download_nfl_data.py
 ```
 
-The downloader stores full play-by-play files for the five most recently
-completed seasons and available FTN charting files for 2022 onward. The app
+The downloader stores play-by-play files for the five most recently completed
+seasons plus the current season-to-date, and available FTN charting files for
+2022 onward. The app
 automatically downloads and saves other selected seasons when their local files
 are missing. Raw data files are excluded from Git because of their size; they
 remain in your local project folder. Choose seasons and a down in the sidebar.
-By default, the app selects the five most recently completed seasons. The data's
-`yardline_100` field measures distance from the opponent's goal line. The `50+`
-bucket means more than 50 yards from that goal line; exactly 50 belongs in `41-50`.
-
-Touchdown rate is passing/rushing touchdowns divided by pass/rush plays from that
-distance. The tables are descriptive, not causal or predictive. They exclude
-special-teams plays, penalties/no-plays, and plays missing field position.
-Opponent, score, clock, and personnel are not controlled for; small play counts
-can make rates volatile.
-
-Run direction comes from nflverse `run_location`: `middle` is an inside run and
-`left`/`right` are outside runs. Pass direction comes from `pass_location`;
-screens use FTN charting's `is_screen_pass` flag, joined by game and play ID.
-FTN screen labels are available starting in 2022. Unmatched or missing labels are
-shown as unclassified rather than guessed, so early-season pass categories may
-have reduced coverage.
+By default, the app selects the five most recently completed seasons plus the
+current season-to-date, so the player leaderboard includes current-season stats
+for players with recorded production. Current-season stats are partial and may
+change as games are played. The default leaderboard aggregates production
+across all selected seasons; use the season filter to focus on an individual
+year.
 
 Run the summary-logic tests with:
 
@@ -185,13 +178,16 @@ Before deploying, run the local Streamlit app and click **Save all summaries to
 TiDB** at least once after generating a player-value summary. The Vercel
 dashboard lists those saved runs; it does not download or recalculate raw
 nflverse data. Push the deployment files to GitHub, then redeploy in Vercel. The
-website separates overview, player-value, free-agent, touchdown-rate,
-turnover-margin, and defensive-blitz summaries into navigable pages. The
-selected saved run is shared across pages; the website shows the most recent 50
-runs and lets you filter the player leaderboard. Category summaries
-on each page explain the metric and its limitations. Older runs remain
-viewable, but QB TD/INT rankings and free-agent candidates require a new run
-saved after their respective summary fields are added.
+website separates overview, player-value, turnover-margin, and defensive-blitz
+summaries into navigable pages. Free-agent candidates are a player-scope filter
+on the Player Value page. The selected saved run is shared across pages; the
+website shows the most recent 50 runs and lets you filter the player leaderboard.
+Saved-run selection and refresh controls are collapsed below the dashboard.
+Category summaries on each page explain the metric and its limitations. Older runs remain
+viewable, but player stats reflect only the seasons saved in that run. Save a
+new run after including the current season to publish its current-season-to-date
+player stats. QB TD/INT rankings and free-agent candidates also require a new
+run saved after their respective summary fields are added.
 
 ## NFL offense mismatch notebook
 

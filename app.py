@@ -107,10 +107,12 @@ def _render_player_leaderboard(
         options=[
             "Entire league",
             "Currently active players",
+            "Free-agent candidates",
             "Steelers players only",
         ],
         key=f"{key_prefix}_{side}_scope",
     )
+    is_free_agent_board = scope == "Free-agent candidates"
 
     ranked = rank_player_values(
         player_values,
@@ -122,7 +124,7 @@ def _render_player_leaderboard(
     )
 
     if ranked.is_empty():
-        if fixed_scope == "Free-agent candidates" and (
+        if is_free_agent_board and (
             not player_values.get_column("roster_status_known").any()
             or not player_values.get_column("retirement_status_known").any()
         ):
@@ -134,7 +136,6 @@ def _render_player_leaderboard(
             st.info("No players with matching production and current roster-status data for these filters.")
         return
 
-    is_free_agent_board = fixed_scope == "Free-agent candidates"
     if is_free_agent_board:
         st.caption(
             f"Top five per group · {metric_label}, ranked within each position group. "
@@ -142,6 +143,7 @@ def _render_player_leaderboard(
             "RET in the latest roster "
             "snapshot are excluded. Players with no latest roster status are "
             "included but labeled Unconfirmed; some may no longer be active. "
+            "Players older than 35 are excluded; unknown ages remain eligible. "
             "Estimated cap hit uses the latest recorded annual cap hit and is "
             "not a market valuation."
         )
@@ -161,6 +163,7 @@ def _render_player_leaderboard(
         chart_rows.select("Player", "Rank score"),
         x="Player",
         y="Rank score",
+        width="stretch",
         x_label="Player",
         y_label=(
             value_label
@@ -261,7 +264,7 @@ def _render_player_leaderboard(
 
 def main() -> None:
     st.set_page_config(
-        page_title="Steelers Touchdown Rate Analyzer",
+        page_title="Steelers Analytics",
         page_icon="🏈",
         layout="wide",
     )
@@ -282,6 +285,11 @@ def main() -> None:
         section[data-testid="stMain"] p,
         section[data-testid="stMain"] label {
             color: var(--steelers-black) !important;
+        }
+        section[data-testid="stMain"] h2,
+        section[data-testid="stMain"] h3 {
+            border-left: 4px solid var(--steelers-gold);
+            padding-left: .55rem;
         }
         section[data-testid="stMain"] table {
             width: 100%;
@@ -316,6 +324,11 @@ def main() -> None:
         .stApp section[data-testid="stMain"] [data-testid="stMetric"] * {
             color: #101010 !important;
         }
+        section[data-testid="stMain"] [data-testid="stVegaLiteChart"] {
+            border-bottom: 4px solid var(--steelers-black);
+            border-radius: .35rem;
+            background: #ffffff;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -331,10 +344,11 @@ def main() -> None:
         "defensive takeaways across the selected seasons."
     )
 
-    latest_completed_season = nfl.get_current_season() - 1
-    available_seasons = list(range(1999, latest_completed_season + 2))
+    current_season = nfl.get_current_season()
+    latest_completed_season = current_season - 1
+    available_seasons = list(range(1999, current_season + 1))
     default_seasons = list(
-        range(max(1999, latest_completed_season - 4), latest_completed_season + 1)
+        range(max(1999, latest_completed_season - 4), current_season + 1)
     )
     with st.sidebar:
         st.header("Filters")
@@ -343,7 +357,10 @@ def main() -> None:
             options=available_seasons,
             default=default_seasons,
             format_func=str,
-            help="The default is the five most recently completed seasons.",
+            help=(
+                "The default is the five most recently completed seasons plus "
+                "the current season-to-date."
+            ),
         )
         selected_down = st.selectbox(
             "Down",
@@ -361,8 +378,6 @@ def main() -> None:
             [
                 "Overview",
                 "Player Value",
-                "Free Agents",
-                "Touchdown Rate",
                 "Turnover Margin",
                 "Defense by Blitz",
             ],
@@ -427,8 +442,8 @@ def main() -> None:
         scope_col.metric("Seasons selected", len(season_key))
         st.write(
             "Use the Dashboard page menu in the sidebar to explore player value, "
-            "free-agent candidates, touchdown rates, turnover margins, or defensive "
-            "takeaways separately."
+            "turnover margins, or defensive takeaways. Choose Free-agent candidates "
+            "from the player-scope filter on the Player Value page."
         )
         st.caption(
             "Player rankings use per-game production divided by the natural log of cap hit "
@@ -491,92 +506,6 @@ def main() -> None:
                 player_values,
                 "defense",
                 DEFENSIVE_POSITION_GROUPS,
-            )
-    elif page == "Touchdown Rate":
-        st.subheader("Touchdown rate by distance to the goal line")
-        if play_count == 0:
-            st.warning("No qualifying Steelers pass or run plays match these filters.")
-        else:
-            present_rates = summary.filter(pl.col("Plays") > 0)
-            leaders = present_rates.sort(
-                ["Touchdown rate (%)", "Plays"],
-                descending=[True, True],
-            ).head(1)
-            if leaders.height:
-                leader = leaders.row(0, named=True)
-                st.info(
-                    f"Highest observed touchdown rate in this filtered sample: "
-                    f"**{leader['Play type']}** plays with **{leader['Situation']}** "
-                    f"yards from the opponent's goal line "
-                    f"({leader['Touchdown rate (%)']}% across "
-                    f"{leader['Plays']:,} plays). This is descriptive, not a "
-                    "guarantee of future results."
-                )
-        st.dataframe(
-            summary,
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "Touchdown rate (%)": st.column_config.NumberColumn(
-                    "Touchdown rate",
-                    format="%.1f%%",
-                )
-            },
-        )
-        st.subheader("How to interpret this")
-        st.markdown(
-            """
-            Distance is nflverse's `yardline_100`: yards from the opponent's goal
-            line at the start of the play. Inside/outside runs and pass locations
-            come from nflverse; screen labels come from FTN charting. Missing
-            classification is kept unclassified rather than guessed. Touchdown
-            rate is touchdowns divided by qualifying pass/run plays in that band.
-            These are historical descriptions, not causal estimates.
-            """
-        )
-        st.caption(
-            "Source: nflverse play-by-play and FTN charting. Results reflect the "
-            "data currently available."
-        )
-    elif page == "Free Agents":
-        st.subheader("Free-agent candidates by historical production")
-        st.markdown(
-            """
-            This scouting list includes players with production in the selected
-            seasons who are **not listed on an active, reserve, or practice-squad
-            roster** in the latest snapshot. Players explicitly marked retired
-            (`RET`) and players who did not play in the latest completed season
-            are excluded. The player directory incorrectly labels some retired
-            players as active, so the latest-season requirement also filters
-            stale profiles such as Tom Brady and Ben Roethlisberger. Players
-            without roster status are included as **Unconfirmed**.
-
-            Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided
-            by games played; QB TD/INT remains a ratio. Rankings are within
-            position group using per-game production divided by the natural log
-            of estimated cap hit in dollars. Candidates without an estimate stay
-            visible but are unranked. The estimated cap hit shown is the player's latest
-            recorded annual cap hit in historical contract data; it is not a
-            market valuation or guaranteed future contract amount. Use the
-            minimum-games control to reduce small-sample results.
-            """
-        )
-        offense_tab, defense_tab = st.tabs(["Offense", "Defense"])
-        with offense_tab:
-            _render_player_leaderboard(
-                player_values,
-                "offense",
-                OFFENSIVE_POSITION_GROUPS,
-                fixed_scope="Free-agent candidates",
-                key_prefix="free_agent",
-            )
-        with defense_tab:
-            _render_player_leaderboard(
-                player_values,
-                "defense",
-                DEFENSIVE_POSITION_GROUPS,
-                fixed_scope="Free-agent candidates",
-                key_prefix="free_agent",
             )
     elif page == "Turnover Margin":
         st.subheader("Win rate by turnover margin")

@@ -79,6 +79,22 @@
         padding: 1.1rem 1.2rem;
         margin-bottom: 1.2rem;
       }
+      .run-tools { margin-top: 1.25rem; }
+      .run-tools > summary {
+        width: fit-content;
+        border: 1px solid #d5d9de;
+        border-radius: 999px;
+        padding: .65rem 1rem;
+        color: var(--ink);
+        background: #fff;
+        cursor: pointer;
+        font-size: .88rem;
+        font-weight: 700;
+      }
+      .run-tools[open] > summary {
+        border-color: var(--gold);
+        background: #fff5d6;
+      }
       .toolbar label { min-width: min(360px, 100%); }
       #status { flex: 1 1 260px; }
 
@@ -93,12 +109,14 @@
       .player-list { display: grid; gap: .5rem; padding: 0 1.2rem 1rem; }
       .player-bar-row {
         display: grid;
-        grid-template-columns: minmax(110px, 1fr) minmax(100px, 2fr) auto;
+        grid-template-columns: minmax(0, 1fr) minmax(100px, 2fr) auto;
         align-items: center;
         gap: .75rem;
+        min-width: 0;
         min-height: 28px;
         font-size: .82rem;
       }
+      .player-bar-name { min-width: 0; overflow-wrap: anywhere; }
       .player-bar-track { height: 12px; overflow: hidden; border-radius: 999px; background: #e8ebef; }
       .player-bar { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #c89000, var(--gold)); }
       .player-bar-row.steelers .player-bar { background: var(--ink); }
@@ -140,11 +158,11 @@
       .panel-heading { padding: 1.35rem 1.4rem 1rem; }
       h2 { margin: 0; font-size: 1.3rem; letter-spacing: -.02em; }
       .description { margin: .45rem 0 0; color: var(--muted); font-size: .93rem; line-height: 1.55; max-width: 78ch; }
-      .table-wrap { overflow-x: auto; border-top: 1px solid #e8ebef; }
+      .table-wrap { overflow-x: hidden; border-top: 1px solid #e8ebef; }
 
-      table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-      th, td { padding: .82rem .95rem; text-align: left; white-space: nowrap; }
-      th { background: #fff7df; color: #29251b; font-size: .76rem; letter-spacing: .06em; text-transform: uppercase; }
+      table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9rem; }
+      th, td { padding: .82rem .65rem; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+      th { background: var(--ink); color: #ffcb4b; font-size: .76rem; letter-spacing: .06em; text-transform: uppercase; }
       td { border-bottom: 1px solid #edf0f3; }
       tbody tr:nth-child(even) { background: #fafbfc; }
       tbody tr:hover { background: #fff9e8; }
@@ -171,9 +189,9 @@
       }
       .page-nav a:hover { border-color: #a4aab1; }
       .page-nav a[aria-current="page"] {
-        border-color: var(--ink);
-        color: #fff;
-        background: var(--ink);
+        border-color: var(--gold);
+        color: var(--ink);
+        background: var(--gold);
         box-shadow: 0 3px 9px rgb(16 16 16 / 15%);
       }
       .page { display: none; }
@@ -188,6 +206,7 @@
         font-size: .88rem;
         line-height: 1.6;
       }
+      .panel { border-top: 4px solid var(--gold); }
 
       @media (max-width: 640px) {
         .player-controls { grid-template-columns: 1fr; }
@@ -196,7 +215,7 @@
         .toolbar { align-items: stretch; }
         .toolbar label, .toolbar button { width: 100%; }
         .toolbar select { width: 100%; }
-        th, td { padding: .7rem; }
+        th, td { padding: .45rem .3rem; font-size: .68rem; }
       }
     </style>
   </head>
@@ -209,22 +228,9 @@
       </div>
     </header>
     <main>
-      <section class="toolbar" aria-label="Saved analysis selection">
-        <label for="run-select">
-          Saved analysis run
-          <select id="run-select" disabled>
-            <option>Loading saved runs…</option>
-          </select>
-        </label>
-        <button id="refresh" type="button">Refresh runs</button>
-        <p id="status" role="status" aria-live="polite">Connecting to TiDB…</p>
-      </section>
-
       <nav class="page-nav" aria-label="Dashboard pages">
         <a href="#overview" data-page-link="overview">Overview</a>
         <a href="#players" data-page-link="players">Player Value</a>
-        <a href="#free-agents" data-page-link="free-agents">Free Agents</a>
-        <a href="#touchdowns" data-page-link="touchdowns">Touchdown Rate</a>
         <a href="#turnovers" data-page-link="turnovers">Turnover Margin</a>
         <a href="#defense" data-page-link="defense">Defense by Blitz</a>
       </nav>
@@ -233,11 +239,11 @@
         <div class="panel">
           <div class="panel-heading">
             <h2>Analysis overview</h2>
-            <p class="description">Choose a page above to explore each analysis separately. The selected saved run is shared across all pages.</p>
+            <p class="description">Choose a page above to explore each analysis separately. The selected saved run is shared across all pages. Free-agent candidates are available in the Players filter.</p>
           </div>
           <div class="panel-heading">
             <p id="run-summary" class="callout">Select a saved run to begin.</p>
-            <p class="description">Player Value compares per-game production with historical cap hits. Free-agent candidates include roster-unconfirmed players with a clear label and exclude players explicitly marked retired. Touchdown Rate shows scoring frequency by field position; Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
+            <p class="description">Player Value compares per-game production with historical cap hits. Free-agent candidates are 35 or younger; candidates with unknown ages remain eligible and roster-unconfirmed players are clearly labeled. Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
           </div>
         </div>
       </section>
@@ -300,18 +306,6 @@
         </div>
       </section>
 
-      <section class="page" id="touchdowns-page">
-        <div class="panels">
-        <section class="panel">
-          <div class="panel-heading">
-            <h2>Touchdown rate by distance to goal</h2>
-            <p class="description">Shows how often Steelers pass and rush plays scored from each starting distance and play category. Rate is touchdowns divided by qualifying plays; small samples can swing sharply.</p>
-          </div>
-          <div class="table-wrap" id="touchdown-table"></div>
-        </section>
-        </div>
-      </section>
-
       <section class="page" id="turnovers-page">
         <div class="panels">
         <section class="panel">
@@ -338,9 +332,21 @@
       <p class="footnote">
         These are descriptive summaries, not causal estimates. Blitz-count data is
         limited to charted plays and does not identify man/zone coverage, blitzer
-        position, or blitz direction. Save a run from the local app before it will
-        appear here.
+        position, or blitz direction.
       </p>
+      <details class="run-tools">
+        <summary>Saved run controls</summary>
+        <section class="toolbar" aria-label="Saved analysis selection">
+          <label for="run-select">
+            Saved analysis run
+            <select id="run-select" disabled>
+              <option>Loading saved runs…</option>
+            </select>
+          </label>
+          <button id="refresh" type="button">Refresh runs</button>
+          <p id="status" role="status" aria-live="polite">Connecting to TiDB…</p>
+        </section>
+      </details>
     </main>
     <script>
       const runSelect = document.querySelector("#run-select");
@@ -358,8 +364,6 @@
       const pageIds = {
         overview: "overview-page",
         players: "players-page",
-        "free-agents": "players-page",
-        touchdowns: "touchdowns-page",
         turnovers: "turnovers-page",
         defense: "defense-page",
       };
@@ -380,11 +384,6 @@
           } else {
             link.removeAttribute("aria-current");
           }
-        }
-        if (activePage === "free-agents") {
-          playerScope.value = "free-agents";
-        } else if (activePage === "players" && playerScope.value === "free-agents") {
-          playerScope.value = "league";
         }
         renderPlayerValues(savedPlayerValues);
       }
@@ -445,7 +444,7 @@
         if (sacksOption) sacksOption.textContent = "Sacks per game";
         if (takeawaysOption) takeawaysOption.textContent = "Takeaways per game";
         playerValueNote.textContent = isFreeAgentBoard
-          ? "Candidates played in the latest completed season, are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot, and are not explicitly marked retired (RET). Players with no status in that snapshot are included as Unconfirmed because availability cannot be verified; some may have retired or signed elsewhere. Age is shown when a birth date is available. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
+          ? "Candidates played in the latest completed season, are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot, are not explicitly marked retired (RET), and are age 35 or younger. Players with unknown ages are retained; players with no roster status are labeled Unconfirmed because availability cannot be verified. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
           : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Yards, non-QB touchdowns, tackles, sacks, and takeaways are per game in every player scope; QB TD/INT remains a ratio. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Rank scores divide per-game production by the natural log of cap hit in dollars. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
@@ -455,6 +454,7 @@
               ? !Boolean(Number(record.is_rostered))
                 && !Boolean(Number(record.is_retired))
                 && Boolean(Number(record.played_latest_completed_season))
+                && (record.age_years === null || record.age_years === undefined || Number(record.age_years) <= 35)
               : Number(record.cap_hit_m) * 1_000_000 > 1)
             && (playerScope.value !== "active" || Boolean(Number(record.is_active)))
             && productionValue(record, metric, isFreeAgentBoard) > 0)
@@ -614,13 +614,6 @@
       }
 
       const columns = {
-        "touchdown-table": [
-          ["situation", "Distance"],
-          ["play_category", "Play category"],
-          ["plays", "Plays", "number"],
-          ["touchdowns", "Touchdowns", "number"],
-          ["touchdown_rate", "Touchdown rate", "percent"],
-        ],
         "turnover-table": [
           ["turnover_margin", "Turnover margin"],
           ["games", "Games", "number"],
@@ -699,7 +692,6 @@
           const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
           const payload = await response.json();
           if (!response.ok) throw new Error(payload.detail || "Could not load this run.");
-          renderTable("touchdown-table", payload.touchdown_summary);
           renderTable("turnover-table", payload.turnover_outcomes);
           renderTable("defense-table", payload.defensive_turnovers);
           rosterStatusAvailable = Boolean(payload.roster_status_available);

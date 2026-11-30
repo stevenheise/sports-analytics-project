@@ -34,6 +34,13 @@ def _load_seasons(
         else:
             frame = loader(season)
             _write_season(frame, path)
+        timezone_columns = [
+            pl.col(column).dt.convert_time_zone("UTC").alias(column)
+            for column, dtype in frame.schema.items()
+            if isinstance(dtype, pl.Datetime) and dtype.time_zone is not None
+        ]
+        if timezone_columns:
+            frame = frame.with_columns(timezone_columns)
         frames.append(frame)
     if not frames:
         return pl.DataFrame()
@@ -67,9 +74,12 @@ def load_ftn_charting(seasons: tuple[int, ...]) -> pl.DataFrame:
 
 
 def download_default_datasets() -> dict[str, int]:
-    """Save the app's default completed seasons and available FTN charting."""
-    latest_completed_season = nfl.get_current_season() - 1
-    seasons = tuple(range(max(1999, latest_completed_season - 4), latest_completed_season + 1))
+    """Save the app's default seasons and available FTN charting."""
+    current_season = nfl.get_current_season()
+    latest_completed_season = current_season - 1
+    seasons = tuple(
+        range(max(1999, latest_completed_season - 4), current_season + 1)
+    )
     pbp = load_play_by_play(seasons)
     charting_seasons = tuple(
         season for season in seasons if season >= FTN_FIRST_SEASON
