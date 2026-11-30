@@ -190,6 +190,46 @@ new run after including the current season to publish its current-season-to-date
 player stats. QB TD/INT rankings and free-agent candidates also require a new
 run saved after their respective summary fields are added.
 
+## Historical Steelers and college prospect comparisons
+
+The **Prospect Comparisons** page is a separate Streamlit feature; it does not
+change the salary-cap calculations or existing dashboard pages. It seeds the
+requested Steelers player identities without filling in unsourced college
+details or statistics. Add prospects or complete historical profiles in that
+page, and include a source URL when entering college, measurements, combine
+results, or NFL accomplishments. NFL accomplishments are displayed only as
+reference data, not used in college similarity calculations.
+
+To fetch player-season statistics, request a CollegeFootballData API key from
+[CollegeFootballData](https://collegefootballdata.com/) and add it to the local
+`.env` file:
+
+```text
+CFBD_API_KEY=your-key
+```
+
+In the profile's refresh panel, enter the college seasons to query. The key is
+read only by the local app and is never sent to the browser or Vercel. Retrieved
+stat totals, game counts, and per-field source URLs are stored in the separate
+`college_comparison_players` and `college_comparison_season_stats` TiDB tables.
+Opening the local comparison page creates these tables and seeds the historical
+player identities. Vercel reads the stored profiles from
+`/api/college-comparisons`; it does not have the CFBD key and does not fetch
+college data.
+
+CFBD may not provide complete statistics for older college eras or advanced
+measures such as yards after contact and missed tackles forced. A missing value
+stays unavailable and is excluded from that comparison; NFL statistics are
+never substituted. The similarity score uses same-position percentiles, prefers
+players from nearby college seasons when enough peers are available, and shows
+the metrics and peer counts used. Physical measurements are reported
+separately by default, with an explicit option to include them in the overall
+score; metric weights are adjustable. The comparison page includes per-metric
+bars, a percentile radar, and a similarity heatmap. Similarity describes
+profile resemblance only and is not an NFL-success prediction. Rankings remain
+unavailable until enough source-backed peers share metrics; this avoids
+presenting unsupported scores for sparse historical data.
+
 ## NFL offense mismatch notebook
 
 This file is a step-by-step notebook-style guide for using **NFL Data Py** to explore how the Pittsburgh Steelers can create mismatches on offense. Because the reminder limits the change to this one file, the complete notebook is written here in the README instead of creating separate files.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
@@ -13,9 +14,16 @@ import mysql.connector
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
+if __package__:
+    from .college_comparisons import compare_profiles
+else:
+    from college_comparisons import compare_profiles
+
 DATABASE_NAME = "steelers_analytics"
 PLAYER_VALUES_TABLE_NAME = "player_value_summaries"
 logger = logging.getLogger(__name__)
+COLLEGE_COMPARISON_PROFILES_TABLE_NAME = "college_comparison_players"
+COLLEGE_COMPARISON_STATS_TABLE_NAME = "college_comparison_season_stats"
 app = FastAPI(title="Steelers Analytics")
 
 
@@ -96,8 +104,8 @@ def _query_rows(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Could not read the dashboard tables from TiDB. Save all "
-                "summaries from the local app first, then check database permissions."
+                "Could not read the required TiDB tables. Initialize the requested "
+                "analytics data in the local app, then check database permissions."
             ),
         ) from exc
     finally:
@@ -124,6 +132,95 @@ def list_runs() -> dict[str, list[dict[str, object]]]:
         """
     )
     return {"runs": runs}
+
+
+@app.get("/api/college-comparisons")
+def list_college_comparisons(
+    position_group: str | None = None,
+    subject_key: str | None = None,
+    include_measurements: bool = False,
+) -> dict[str, object]:
+    """Return stored college-comparison profiles and their season-level sources."""
+    valid_positions = {"QB", "RB", "WR", "LB", "DB", "DL"}
+    if position_group is not None and position_group not in valid_positions:
+        raise HTTPException(status_code=400, detail="Invalid position group.")
+    profile_filter = (
+        " WHERE position_group = %s" if position_group is not None else ""
+    )
+    profile_params = (position_group,) if position_group is not None else ()
+    profiles = _query_rows(
+        f"""
+        SELECT player_key, player_type, player_name, position_group, college,
+               draft_class, height_inches, weight_lb, accomplishments_json,
+               combine_results_json, profile_sources_json
+        FROM {COLLEGE_COMPARISON_PROFILES_TABLE_NAME}
+        {profile_filter}
+        ORDER BY player_type, player_name
+        """,
+        profile_params,
+    )
+    seasons = _query_rows(
+        f"""
+        SELECT player_key, season, games, stats_json, sources_json, data_status
+        FROM {COLLEGE_COMPARISON_STATS_TABLE_NAME}
+        ORDER BY season
+        """
+    )
+    by_player: dict[str, list[dict[str, object]]] = {}
+    try:
+        for season in seasons:
+            by_player.setdefault(str(season["player_key"]), []).append(
+                {
+                    "season": season["season"],
+                    "games": season["games"],
+                    "stats": json.loads(str(season["stats_json"])),
+                    "sources": json.loads(str(season["sources_json"])),
+                    "data_status": season["data_status"],
+                }
+            )
+        for profile in profiles:
+            profile["accomplishments"] = json.loads(
+                str(profile.pop("accomplishments_json") or "[]")
+            )
+            profile["combine_results"] = json.loads(
+                str(profile.pop("combine_results_json") or "{}")
+            )
+            profile["profile_sources"] = json.loads(
+                str(profile.pop("profile_sources_json") or "{}")
+            )
+            profile["season_stats"] = by_player.get(
+                str(profile["player_key"]), []
+            )
+    except json.JSONDecodeError as exc:
+        logger.exception("Invalid JSON in college-comparison data")
+        raise HTTPException(
+            status_code=503,
+            detail="College-comparison data contains invalid stored JSON.",
+        ) from exc
+    response: dict[str, object] = {"profiles": profiles}
+    if subject_key is not None:
+        subject = next(
+            (profile for profile in profiles if profile["player_key"] == subject_key),
+            None,
+        )
+        if subject is None:
+            raise HTTPException(
+                status_code=404, detail="College-comparison profile not found."
+            )
+        opposing_type = (
+            "historical" if subject["player_type"] == "prospect" else "prospect"
+        )
+        candidates = [
+            profile
+            for profile in profiles
+            if profile["player_type"] == opposing_type
+        ]
+        response["comparisons"] = compare_profiles(
+            subject,
+            candidates,
+            include_measurements=include_measurements,
+        )
+    return response
 
 
 @app.get("/api/runs/{run_id}")

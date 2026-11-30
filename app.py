@@ -1,13 +1,32 @@
 """Streamlit dashboard for Pittsburgh Steelers play and game analysis."""
 
 from datetime import date
+import html
+import math
+import re
+from uuid import uuid4
 
 import nflreadpy as nfl
 import mysql.connector
 import polars as pl
 import streamlit as st
 
-from database import DatabaseConfigurationError, save_analysis_summaries
+from vercel.college_comparisons import (
+    POSITION_GROUPS,
+    POSITION_METRICS,
+    compare_profiles,
+    derive_college_metrics,
+    historical_player_seeds,
+)
+from college_data import CollegeDataSourceError, fetch_player_seasons
+from database import (
+    DatabaseConfigurationError,
+    initialize_college_comparison_tables,
+    load_college_comparison_profiles,
+    save_analysis_summaries,
+    save_college_comparison_profile,
+    save_college_comparison_seasons,
+)
 from nfl_data import DATA_DIR, load_ftn_charting as read_ftn_charting
 from nfl_data import load_play_by_play as read_play_by_play
 from player_analysis import (
@@ -26,6 +45,632 @@ from play_analysis import (
     summarize_plays,
     summarize_turnover_margin_outcomes,
 )
+
+
+def _render_college_comparisons() -> None:
+    st.subheader("Historical Steelers and college prospect comparisons")
+    st.caption(
+        "College production is compared only within position. Percentile-based "
+        "similarity describes statistical profiles; it is not a prediction of "
+        "NFL success. Missing data is left unavailable."
+    )
+    try:
+        initialize_college_comparison_tables()
+        profiles = load_college_comparison_profiles()
+    except DatabaseConfigurationError as exc:
+        st.error(str(exc))
+        return
+    except mysql.connector.Error as exc:
+        st.error(
+            "TiDB could not load college-comparison data "
+            f"(MySQL error {exc.errno}). Check the connection and permissions."
+        )
+        return
+
+    position = st.selectbox("Position group", POSITION_GROUPS, key="college_position")
+    position_profiles = [
+        profile for profile in profiles
+        if profile["position_group"] == position
+    ]
+    if not any(
+        profile.get("player_type") == "historical"
+        for profile in position_profiles
+    ):
+        st.info("No historical Steelers profiles are registered for this position.")
+
+    with st.expander("Add a prospect or historical profile"):
+        with st.form("college_profile_form", clear_on_submit=True):
+            name = st.text_input("Player name")
+            college = st.text_input("College")
+            profile_position = st.selectbox(
+                "Position group",
+                POSITION_GROUPS,
+                index=POSITION_GROUPS.index(position),
+                key="college_profile_position",
+            )
+            player_type = st.selectbox(
+                "Profile type",
+                ("Prospect", "Historical Steelers player"),
+            )
+            draft_class = st.number_input(
+                "Draft class (prospects only)",
+                min_value=1900,
+                max_value=2100,
+                value=2026,
+                step=1,
+            )
+            height_inches = st.number_input(
+                "Height (inches; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=100.0,
+                value=0.0,
+                step=0.1,
+            )
+            weight_lb = st.number_input(
+                "Weight (lb; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=1000.0,
+                value=0.0,
+                step=0.1,
+            )
+            forty_yard_dash = st.number_input(
+                "40-yard dash (seconds; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=30.0,
+                value=0.0,
+                step=0.01,
+            )
+            bench_press = st.number_input(
+                "Bench press reps (leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=100.0,
+                value=0.0,
+                step=1.0,
+            )
+            vertical_jump = st.number_input(
+                "Vertical jump (inches; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=100.0,
+                value=0.0,
+                step=0.1,
+            )
+            broad_jump = st.number_input(
+                "Broad jump (inches; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=500.0,
+                value=0.0,
+                step=0.1,
+            )
+            three_cone = st.number_input(
+                "3-cone drill (seconds; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=60.0,
+                value=0.0,
+                step=0.01,
+            )
+            shuttle = st.number_input(
+                "20-yard shuttle (seconds; leave 0 if unavailable)",
+                min_value=0.0,
+                max_value=60.0,
+                value=0.0,
+                step=0.01,
+            )
+            accomplishments_text = st.text_area(
+                "NFL accomplishments (reference only; separate from college stats)"
+            )
+            profile_source = st.text_input(
+                "Source URL for profile details (optional)"
+            )
+            if st.form_submit_button("Save profile"):
+                if not name.strip():
+                    st.error("Enter a player name before saving.")
+                elif (
+                    (
+                        college.strip()
+                        or height_inches
+                        or weight_lb
+                        or forty_yard_dash
+                        or bench_press
+                        or vertical_jump
+                        or broad_jump
+                        or three_cone
+                        or shuttle
+                        or accomplishments_text.strip()
+                    )
+                    and not profile_source.strip().startswith(("https://", "http://"))
+                ):
+                    st.error(
+                        "Add an http(s) source URL when entering college, "
+                        "measurement, combine, or accomplishment details."
+                    )
+                else:
+                    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+                    key_prefix = "prospect" if player_type == "Prospect" else "historical"
+                    slug = slug[:48] or uuid4().hex
+                    known_profile = next(
+                        (
+                            profile
+                            for profile in historical_player_seeds()
+                            if profile["player_name"].casefold()
+                            == name.strip().casefold()
+                            and profile["position_group"] == profile_position
+                        ),
+                        None,
+                    )
+                    player_key = (
+                        str(known_profile["player_key"])
+                        if key_prefix == "historical" and known_profile
+                        else (
+                            f"prospect:{profile_position.lower()}:{int(draft_class)}:{slug}"
+                            if key_prefix == "prospect"
+                            else f"historical:{slug}"
+                        )
+                    )
+                    try:
+                        save_college_comparison_profile(
+                            player_key=player_key,
+                            player_type=key_prefix,
+                            player_name=name.strip(),
+                            position_group=profile_position,
+                            college=college.strip() or None,
+                            draft_class=(
+                                int(draft_class)
+                                if key_prefix == "prospect"
+                                else None
+                            ),
+                            height_inches=height_inches or None,
+                            weight_lb=weight_lb or None,
+                            combine_results={
+                                key: value
+                                for key, value in (
+                                    ("forty_yard_dash_seconds", forty_yard_dash),
+                                    ("bench_press_reps", bench_press),
+                                    ("vertical_jump_inches", vertical_jump),
+                                    ("broad_jump_inches", broad_jump),
+                                    ("three_cone_seconds", three_cone),
+                                    ("twenty_yard_shuttle_seconds", shuttle),
+                                )
+                                if value
+                            },
+                            accomplishments=(
+                                [
+                                    {
+                                        "description": item.strip(),
+                                        "source": profile_source.strip(),
+                                    }
+                                    for item in accomplishments_text.splitlines()
+                                    if item.strip()
+                                ]
+                                if accomplishments_text.strip()
+                                else None
+                            ),
+                            sources={
+                                field: profile_source.strip()
+                                for field, value in (
+                                    ("college", college.strip()),
+                                    ("height_inches", height_inches),
+                                    ("weight_lb", weight_lb),
+                                    ("combine_results", any(
+                                        (
+                                            forty_yard_dash,
+                                            bench_press,
+                                            vertical_jump,
+                                            broad_jump,
+                                            three_cone,
+                                            shuttle,
+                                        )
+                                    )),
+                                    ("nfl_accomplishments", accomplishments_text.strip()),
+                                )
+                                if value and profile_source.strip()
+                            },
+                        )
+                    except (DatabaseConfigurationError, mysql.connector.Error) as exc:
+                        st.error(f"Could not save this profile: {exc}")
+                    else:
+                        st.success(
+                            f"Saved {name.strip()}. Refresh the page to select it."
+                        )
+
+    if not position_profiles:
+        return
+    profile_labels = {
+        str(profile["player_key"]): (
+            f"{profile['player_name']} · "
+            f"{'Prospect' if profile['player_type'] == 'prospect' else 'Historical'}"
+        )
+        for profile in position_profiles
+    }
+    selected_key = st.selectbox(
+        "Player profile",
+        list(profile_labels),
+        format_func=profile_labels.__getitem__,
+        key="college_selected_profile",
+    )
+    subject = next(
+        profile for profile in position_profiles
+        if profile["player_key"] == selected_key
+    )
+    college = str(subject.get("college") or "")
+    with st.expander("Refresh this profile from CollegeFootballData"):
+        st.caption(
+            "The API key is read from the local .env file as CFBD_API_KEY and is "
+            "never sent to the browser. Enter the college seasons to query."
+        )
+        seasons_text = st.text_input(
+            "College seasons (comma-separated years)",
+            key="college_refresh_seasons",
+        )
+        if st.button("Fetch college season stats", key="college_refresh_button"):
+            if not college:
+                st.error("Add the player's college to the profile before refreshing.")
+            else:
+                try:
+                    seasons = [
+                        int(year.strip())
+                        for year in seasons_text.split(",")
+                        if year.strip()
+                    ]
+                    if not seasons:
+                        raise ValueError("Enter at least one season year.")
+                    if any(year < 1869 or year > date.today().year for year in seasons):
+                        raise ValueError("Enter valid college football season years.")
+                    with st.spinner("Fetching sourced college statistics…"):
+                        season_rows = fetch_player_seasons(
+                            str(subject["player_name"]), college, seasons
+                        )
+                    if season_rows:
+                        save_college_comparison_seasons(
+                            str(subject["player_key"]), season_rows
+                        )
+                        available_count = sum(
+                            row["data_status"] == "available"
+                            for row in season_rows
+                        )
+                        unavailable_count = len(season_rows) - available_count
+                        if available_count:
+                            st.success(
+                                f"Saved source data for {available_count} season(s); "
+                                f"{unavailable_count} season(s) were unavailable."
+                            )
+                        else:
+                            st.warning(
+                                "No matching player statistics were found. Saved "
+                                "the attempted seasons as unavailable, without "
+                                "substituting zeroes."
+                            )
+                        st.rerun()
+                except ValueError as exc:
+                    st.error(str(exc))
+                except CollegeDataSourceError as exc:
+                    st.error(str(exc))
+                except (DatabaseConfigurationError, mysql.connector.Error) as exc:
+                    st.error(f"Could not save college statistics: {exc}")
+
+    season_rows = subject.get("season_stats")
+    if isinstance(season_rows, list) and season_rows:
+        metrics = derive_college_metrics(position, season_rows)
+        available_seasons = sum(
+            row.get("data_status", "available") == "available"
+            for row in season_rows
+        )
+        st.write(
+            f"**College:** {subject.get('college') or 'Unavailable'} · "
+            f"**Seasons with source data:** {available_seasons}/"
+            f"{len(season_rows)} · "
+            f"**Games:** {sum(int(row.get('games') or 0) for row in season_rows)}"
+        )
+        if metrics:
+            st.dataframe(
+                [
+                    {"College metric": metric, "Value": round(value, 3)}
+                    for metric, value in metrics.items()
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+            st.markdown("**College-statistic similarity heatmap**")
+            st.markdown(
+                _comparison_heatmap_html(ranked[:3]),
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info("The available source rows do not include comparable metrics.")
+        with st.expander("Season data, sources, and completeness"):
+            st.dataframe(
+                [
+                    {
+                        "Season": row.get("season"),
+                        "Games": row.get("games"),
+                        "Statistics": ", ".join(
+                            f"{key}: {value}"
+                            for key, value in (row.get("stats") or {}).items()
+                        ),
+                        "Source": ", ".join(
+                            set((row.get("sources") or {}).values())
+                        ),
+                        "Data status": row.get("data_status", "available"),
+                    }
+                    for row in season_rows
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+    else:
+        st.info(
+            "College statistics are not loaded for this profile. Add a verified "
+            "source or configure CFBD_API_KEY and refresh the profile."
+        )
+    with st.expander("Profile measurements, combine results, and NFL accomplishments"):
+        st.write(
+            f"Height: {subject.get('height_inches') or 'Unavailable'} inches · "
+            f"Weight: {subject.get('weight_lb') or 'Unavailable'} lb"
+        )
+        st.json(
+            {
+                "Combine results": subject.get("combine_results") or {},
+                "NFL accomplishments (reference only)": (
+                    subject.get("accomplishments") or []
+                ),
+                "Profile sources": subject.get("profile_sources") or {},
+            }
+        )
+
+    opposing_type = (
+        "historical" if subject.get("player_type") == "prospect" else "prospect"
+    )
+    candidates = [
+        profile for profile in position_profiles
+        if profile.get("player_type") == opposing_type
+    ]
+    combine_measurements = st.checkbox(
+        "Combine physical measurements with statistical similarity",
+        value=False,
+        help=(
+            "Measurements remain a separate score unless selected. If selected, "
+            "available physical metrics are included in the overall score."
+        ),
+    )
+    weight_names = [
+        *POSITION_METRICS[position],
+        "height_inches",
+        "weight_lb",
+    ]
+    with st.expander("Adjust comparison metric weights"):
+        weights = {
+            metric: st.slider(
+                metric.replace("_", " ").title(),
+                min_value=0.0,
+                max_value=3.0,
+                value=1.0,
+                step=0.25,
+                key=f"college_weight_{position}_{metric}",
+            )
+            for metric in weight_names
+        }
+    comparisons = compare_profiles(
+        subject,
+        candidates,
+        weights=weights,
+        include_measurements=combine_measurements,
+    )
+    ranked = [row for row in comparisons if row["similarity_score"] is not None]
+    if not ranked:
+        st.info(
+            "No same-position comparison can be scored yet. The model requires "
+            "enough comparable profiles with shared, source-backed metrics."
+        )
+        return
+    st.subheader("Closest profile comparisons")
+    st.dataframe(
+        [
+            {
+                "Rank": rank,
+                "Player": result["player_name"],
+                "Overall similarity": result["similarity_score"],
+                "Statistical similarity": result["statistical_similarity_score"],
+                "Physical similarity": result["physical_similarity_score"],
+                "Metrics used": result["metrics_used"],
+            }
+            for rank, result in enumerate(ranked[:3], start=1)
+        ],
+        hide_index=True,
+        width="stretch",
+    )
+    comparison_key = st.selectbox(
+        "Detailed comparison",
+        [str(result["player_key"]) for result in ranked],
+        format_func=lambda key: next(
+            str(result["player_name"])
+            for result in ranked
+            if result["player_key"] == key
+        ),
+        key="college_detailed_comparison",
+    )
+    detail = next(
+        result for result in ranked if result["player_key"] == comparison_key
+    )
+    contributions = detail["statistical_contributions"]
+    if contributions:
+        st.bar_chart(
+            [
+                {
+                    "Metric": item["metric"],
+                    "Selected player percentile": item["subject_percentile"],
+                    "Comparison percentile": item["candidate_percentile"],
+                }
+                for item in contributions
+            ],
+            x="Metric",
+            y=["Selected player percentile", "Comparison percentile"],
+            width="stretch",
+        )
+        st.markdown(
+            _comparison_radar_svg(
+                contributions,
+                str(subject["player_name"]),
+                str(detail["player_name"]),
+            ),
+            unsafe_allow_html=True,
+        )
+        st.dataframe(
+            [
+                {
+                    "Metric": item["metric"],
+                    "Prospect": round(
+                        item["subject_value"]
+                        if subject.get("player_type") == "prospect"
+                        else item["candidate_value"],
+                        3,
+                    ),
+                    "Historical player": round(
+                        item["candidate_value"]
+                        if subject.get("player_type") == "prospect"
+                        else item["subject_value"],
+                        3,
+                    ),
+                    "Higher metric value": (
+                        "Equal"
+                        if item["subject_value"] == item["candidate_value"]
+                        else (
+                            "Prospect"
+                            if (
+                                item["subject_value"] > item["candidate_value"]
+                            )
+                            == (subject.get("player_type") == "prospect")
+                            else "Historical player"
+                        )
+                    ),
+                    "Metric similarity": item["similarity"],
+                    "Peer count": item["benchmark_count"],
+                    "Normalization": item["era_normalization"],
+                }
+                for item in contributions
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+        st.caption(
+            "A higher value is not inherently better for every metric "
+            "(for example, interceptions or sack rate); compare the underlying "
+            "college statistic and its position-specific context."
+        )
+    if detail["physical_contributions"]:
+        st.caption(
+            "Physical similarity is calculated separately from college production."
+        )
+        st.dataframe(
+            [
+                {
+                    "Measurement": item["metric"],
+                    "Selected player": item["subject_value"],
+                    "Comparison": item["candidate_value"],
+                    "Similarity": item["similarity"],
+                }
+                for item in detail["physical_contributions"]
+            ],
+            hide_index=True,
+            width="stretch",
+        )
+
+
+def _comparison_radar_svg(
+    contributions: list[dict[str, object]],
+    subject_name: str,
+    candidate_name: str,
+) -> str:
+    if len(contributions) < 3:
+        return ""
+    center_x = center_y = 150
+    radius = 105
+    points = []
+    labels = []
+    count = len(contributions)
+    for index, item in enumerate(contributions):
+        angle = -math.pi / 2 + 2 * math.pi * index / count
+        for key, target in (
+            ("subject_percentile", points),
+            ("candidate_percentile", labels),
+        ):
+            value = max(0.0, min(100.0, float(item[key]))) / 100
+            x = center_x + math.cos(angle) * radius * value
+            y = center_y + math.sin(angle) * radius * value
+            target.append(f"{x:.1f},{y:.1f}")
+    metric_labels = []
+    for index, item in enumerate(contributions):
+        angle = -math.pi / 2 + 2 * math.pi * index / count
+        x = center_x + math.cos(angle) * (radius + 22)
+        y = center_y + math.sin(angle) * (radius + 22)
+        metric_labels.append(
+            f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="middle" '
+            f'font-size="10">{html.escape(str(item["metric"]))}</text>'
+        )
+    subject = " ".join(points)
+    candidate = " ".join(labels)
+    return (
+        '<div style="max-width:520px;margin:1rem auto;text-align:center">'
+        '<svg viewBox="0 0 300 300" role="img" aria-label="Percentile radar comparison">'
+        '<circle cx="150" cy="150" r="105" fill="none" stroke="#d7dbe0"/>'
+        '<circle cx="150" cy="150" r="52.5" fill="none" stroke="#e6e9ed"/>'
+        f'<polygon points="{subject}" fill="#ffb61266" stroke="#c89000" stroke-width="2"/>'
+        f'<polygon points="{candidate}" fill="#10101022" stroke="#101010" stroke-width="2"/>'
+        + "".join(metric_labels)
+        + "</svg><p>"
+        f'<span style="color:#c89000;font-weight:700">{html.escape(subject_name)}</span>'
+        " · "
+        f'<span style="color:#101010;font-weight:700">{html.escape(candidate_name)}</span>'
+        "</p></div>"
+    )
+
+
+def _comparison_heatmap_html(
+    comparisons: list[dict[str, object]],
+) -> str:
+    metric_names = sorted(
+        {
+            str(item["metric"])
+            for result in comparisons
+            for item in result["statistical_contributions"]
+        }
+    )
+    if not metric_names:
+        return "<p>No shared college statistics are available for this heatmap.</p>"
+    header = "<tr><th>Metric</th>" + "".join(
+        f"<th>{html.escape(str(result['player_name']))}</th>"
+        for result in comparisons
+    ) + "</tr>"
+    rows = []
+    for metric in metric_names:
+        cells = [f"<th>{html.escape(metric)}</th>"]
+        for result in comparisons:
+            contribution = next(
+                (
+                    item
+                    for item in result["statistical_contributions"]
+                    if item["metric"] == metric
+                ),
+                None,
+            )
+            if contribution is None:
+                cells.append("<td>Unavailable</td>")
+                continue
+            similarity = max(
+                0.0, min(100.0, float(contribution["similarity"]))
+            )
+            opacity = 0.15 + similarity / 100 * 0.7
+            cells.append(
+                f'<td style="background:rgba(255,182,18,{opacity:.2f});'
+                f'text-align:center">{similarity:.1f}%</td>'
+            )
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    return (
+        '<div style="overflow-x:auto"><table style="width:100%;'
+        'border-collapse:collapse"><thead>'
+        + header
+        + "</thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table></div>"
+    )
 
 
 @st.cache_data(show_spinner=False, ttl=24 * 60 * 60)
@@ -349,6 +994,12 @@ def main() -> None:
     default_seasons = list(
         range(max(1999, latest_completed_season - 4), current_season + 1)
     )
+    if (
+        st.query_params.get("page") == "prospects"
+        and not st.session_state.get("_prospect_page_route_loaded")
+    ):
+        st.session_state["dashboard_page"] = "Prospect Comparisons"
+        st.session_state["_prospect_page_route_loaded"] = True
     with st.sidebar:
         st.header("Filters")
         selected_seasons = st.multiselect(
@@ -377,11 +1028,16 @@ def main() -> None:
             [
                 "Overview",
                 "Player Value",
+                "Prospect Comparisons",
                 "Turnover Margin",
                 "Defense by Blitz",
             ],
             key="dashboard_page",
         )
+
+    if page == "Prospect Comparisons":
+        _render_college_comparisons()
+        return
 
     if not selected_seasons:
         st.info("Choose at least one season in the sidebar to load play-by-play data.")

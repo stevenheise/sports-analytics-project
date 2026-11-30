@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
@@ -18,6 +19,8 @@ TABLE_NAME = "touchdown_summaries"
 TURNOVER_OUTCOMES_TABLE_NAME = "turnover_margin_outcomes"
 DEFENSIVE_TURNOVERS_TABLE_NAME = "defensive_turnovers_by_blitz"
 PLAYER_VALUES_TABLE_NAME = "player_value_summaries"
+COLLEGE_COMPARISON_PROFILES_TABLE_NAME = "college_comparison_players"
+COLLEGE_COMPARISON_STATS_TABLE_NAME = "college_comparison_season_stats"
 
 CREATE_TABLE_SQL = f"""
 CREATE TABLE IF NOT EXISTS {TABLE_NAME} (
@@ -165,6 +168,275 @@ def _connect_to_database() -> mysql.connector.MySQLConnection:
     finally:
         bootstrap.close()
     return mysql.connector.connect(**_connection_options(DATABASE_NAME))
+
+
+def initialize_college_comparison_tables() -> None:
+    """Create separate college-comparison tables and seed the requested legends."""
+    from vercel.college_comparisons import historical_player_seeds
+
+    connection = _connect_to_database()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {COLLEGE_COMPARISON_PROFILES_TABLE_NAME} (
+                    player_key VARCHAR(96) NOT NULL PRIMARY KEY,
+                    player_type VARCHAR(16) NOT NULL,
+                    player_name VARCHAR(128) NOT NULL,
+                    position_group VARCHAR(8) NOT NULL,
+                    college VARCHAR(128) NULL,
+                    draft_class SMALLINT NULL,
+                    height_inches DECIMAL(5, 2) NULL,
+                    weight_lb DECIMAL(6, 2) NULL,
+                    combine_results_json LONGTEXT NULL,
+                    accomplishments_json LONGTEXT NULL,
+                    profile_sources_json LONGTEXT NULL,
+                    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                        ON UPDATE CURRENT_TIMESTAMP(6),
+                    INDEX idx_college_comparison_position (position_group, player_type)
+                )
+                """
+            )
+            cursor.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS {COLLEGE_COMPARISON_STATS_TABLE_NAME} (
+                    player_key VARCHAR(96) NOT NULL,
+                    season SMALLINT NOT NULL,
+                    games SMALLINT NULL,
+                    stats_json LONGTEXT NOT NULL,
+                    sources_json LONGTEXT NOT NULL,
+                    data_status VARCHAR(24) NOT NULL,
+                    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+                        ON UPDATE CURRENT_TIMESTAMP(6),
+                    PRIMARY KEY (player_key, season),
+                    INDEX idx_college_comparison_season (season)
+                )
+                """
+            )
+            cursor.executemany(
+                f"""
+                INSERT IGNORE INTO {COLLEGE_COMPARISON_PROFILES_TABLE_NAME}
+                    (player_key, player_type, player_name, position_group)
+                VALUES (%s, %s, %s, %s)
+                """,
+                [
+                    (
+                        player["player_key"],
+                        player["player_type"],
+                        player["player_name"],
+                        player["position_group"],
+                    )
+                    for player in historical_player_seeds()
+                ],
+            )
+        connection.commit()
+    except mysql.connector.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def save_college_comparison_profile(
+    player_key: str,
+    player_type: str,
+    player_name: str,
+    position_group: str,
+    college: str | None = None,
+    draft_class: int | None = None,
+    height_inches: float | None = None,
+    weight_lb: float | None = None,
+    combine_results: dict[str, float] | None = None,
+    accomplishments: list[dict[str, str]] | None = None,
+    sources: dict[str, str] | None = None,
+) -> None:
+    """Insert or update a sourced historical or prospect profile."""
+    if player_type not in {"historical", "prospect"}:
+        raise ValueError("player_type must be 'historical' or 'prospect'")
+    if position_group not in {"QB", "RB", "WR", "LB", "DB", "DL"}:
+        raise ValueError(f"unsupported college comparison position: {position_group}")
+
+    connection = _connect_to_database()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT profile_sources_json
+                FROM {COLLEGE_COMPARISON_PROFILES_TABLE_NAME}
+                WHERE player_key = %s
+                """,
+                (player_key,),
+            )
+            existing = cursor.fetchone()
+            existing_sources = (
+                _decode_json(existing[0], {})
+                if existing and existing[0] is not None
+                else {}
+            )
+            merged_sources = (
+                dict(existing_sources)
+                if isinstance(existing_sources, dict)
+                else {}
+            )
+            merged_sources.update(sources or {})
+            cursor.execute(
+                f"""
+                INSERT INTO {COLLEGE_COMPARISON_PROFILES_TABLE_NAME} (
+                    player_key, player_type, player_name, position_group, college,
+                    draft_class, height_inches, weight_lb, combine_results_json,
+                    accomplishments_json, profile_sources_json
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    player_type = VALUES(player_type),
+                    player_name = VALUES(player_name),
+                    position_group = VALUES(position_group),
+                    college = COALESCE(VALUES(college), college),
+                    draft_class = COALESCE(VALUES(draft_class), draft_class),
+                    height_inches = COALESCE(VALUES(height_inches), height_inches),
+                    weight_lb = COALESCE(VALUES(weight_lb), weight_lb),
+                    combine_results_json = COALESCE(
+                        VALUES(combine_results_json), combine_results_json
+                    ),
+                    accomplishments_json = COALESCE(
+                        VALUES(accomplishments_json), accomplishments_json
+                    ),
+                    profile_sources_json = COALESCE(
+                        VALUES(profile_sources_json), profile_sources_json
+                    )
+                """,
+                (
+                    player_key,
+                    player_type,
+                    player_name,
+                    position_group,
+                    college,
+                    draft_class,
+                    height_inches,
+                    weight_lb,
+                    json.dumps(combine_results) if combine_results else None,
+                    json.dumps(accomplishments) if accomplishments is not None else None,
+                    json.dumps(merged_sources) if merged_sources else None,
+                ),
+            )
+        connection.commit()
+    except mysql.connector.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def save_college_comparison_seasons(
+    player_key: str,
+    seasons: list[dict[str, object]],
+) -> None:
+    """Persist season stats and the source URL for every available metric."""
+    if not seasons:
+        return
+    connection = _connect_to_database()
+    try:
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                f"""
+                INSERT INTO {COLLEGE_COMPARISON_STATS_TABLE_NAME} (
+                    player_key, season, games, stats_json, sources_json, data_status
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    games = VALUES(games),
+                    stats_json = VALUES(stats_json),
+                    sources_json = VALUES(sources_json),
+                    data_status = VALUES(data_status)
+                """,
+                [
+                    (
+                        player_key,
+                        int(season["season"]),
+                        season.get("games"),
+                        json.dumps(season.get("stats", {})),
+                        json.dumps(season.get("sources", {})),
+                        season.get(
+                            "data_status",
+                            "available" if season.get("stats") else "unavailable",
+                        ),
+                    )
+                    for season in seasons
+                ],
+            )
+        connection.commit()
+    except mysql.connector.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def load_college_comparison_profiles(
+    position_group: str | None = None,
+) -> list[dict[str, object]]:
+    """Read comparison profiles and their source-attributed college seasons."""
+    connection = _connect_to_database()
+    try:
+        with connection.cursor(dictionary=True) as cursor:
+            query = f"""
+                SELECT player_key, player_type, player_name, position_group,
+                       college, draft_class, height_inches, weight_lb,
+                       combine_results_json, accomplishments_json,
+                       profile_sources_json
+                FROM {COLLEGE_COMPARISON_PROFILES_TABLE_NAME}
+            """
+            params: tuple[object, ...] = ()
+            if position_group:
+                query += " WHERE position_group = %s"
+                params = (position_group,)
+            query += " ORDER BY player_type, player_name"
+            cursor.execute(query, params)
+            profiles = cursor.fetchall()
+            cursor.execute(
+                f"""
+                SELECT player_key, season, games, stats_json, sources_json, data_status
+                FROM {COLLEGE_COMPARISON_STATS_TABLE_NAME}
+                ORDER BY season
+                """
+            )
+            season_rows = cursor.fetchall()
+    finally:
+        connection.close()
+
+    seasons_by_player: dict[str, list[dict[str, object]]] = {}
+    for row in season_rows:
+        seasons_by_player.setdefault(str(row["player_key"]), []).append(
+            {
+                "season": row["season"],
+                "games": row["games"],
+                "stats": _decode_json(row["stats_json"], {}),
+                "sources": _decode_json(row["sources_json"], {}),
+                "data_status": row["data_status"],
+            }
+        )
+    for profile in profiles:
+        profile["accomplishments"] = _decode_json(
+            profile.pop("accomplishments_json"), []
+        )
+        profile["combine_results"] = _decode_json(
+            profile.pop("combine_results_json"), {}
+        )
+        profile["profile_sources"] = _decode_json(
+            profile.pop("profile_sources_json"), {}
+        )
+        profile["season_stats"] = seasons_by_player.get(
+            str(profile["player_key"]), []
+        )
+    return profiles
+
+
+def _decode_json(value: object, default: object) -> object:
+    if isinstance(value, (dict, list)):
+        return value
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise TypeError(f"Expected stored JSON text, received {type(value).__name__}.")
+    return json.loads(value)
 
 
 def save_touchdown_summary(

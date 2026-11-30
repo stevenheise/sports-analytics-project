@@ -3,7 +3,13 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from vercel.main import app, dashboard, get_run, list_runs
+from vercel.main import (
+    app,
+    dashboard,
+    get_run,
+    list_college_comparisons,
+    list_runs,
+)
 
 
 class VercelDashboardTests(unittest.TestCase):
@@ -13,6 +19,7 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("/", paths)
         self.assertIn("/api/runs", paths)
         self.assertIn("/api/runs/{run_id}", paths)
+        self.assertIn("/api/college-comparisons", paths)
 
     def test_dashboard_returns_the_responsive_player_and_game_analysis_page(self) -> None:
         page = dashboard()
@@ -20,6 +27,10 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Win rate by turnover margin", page)
         self.assertIn("Defensive takeaways by blitz count", page)
         self.assertIn("Player value leaderboard", page)
+        self.assertIn("Historical Steelers and college prospects", page)
+        self.assertIn("data-page-link=\"prospects\"", page)
+        self.assertIn("Include measurements", page)
+        self.assertIn("/api/college-comparisons", page)
         self.assertIn("Free-agent candidates", page)
         self.assertIn("Yards per game", page)
         self.assertIn("not explicitly marked retired (RET)", page)
@@ -63,6 +74,62 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Last season", page)
         self.assertIn("Age", page)
         self.assertNotIn("<canvas", page)
+
+    @patch("vercel.main._query_rows")
+    def test_college_comparisons_endpoint_decodes_profiles_and_season_sources(
+        self, query_rows
+    ) -> None:
+        query_rows.side_effect = [
+            [
+                {
+                    "player_key": "prospect:test-qb",
+                    "player_type": "prospect",
+                    "player_name": "Test QB",
+                    "position_group": "QB",
+                    "college": "Test University",
+                    "draft_class": 2026,
+                    "height_inches": None,
+                    "weight_lb": None,
+                    "accomplishments_json": None,
+                    "combine_results_json": "{}",
+                    "profile_sources_json": "{}",
+                }
+            ],
+            [
+                {
+                    "player_key": "prospect:test-qb",
+                    "season": 2025,
+                    "games": 10,
+                    "stats_json": "{\"passing_yards\": 2500}",
+                    "sources_json": "{\"passing_yards\": \"https://example.test/stats\"}",
+                    "data_status": "available",
+                }
+            ],
+        ]
+
+        result = list_college_comparisons("QB")
+
+        self.assertEqual(result["profiles"][0]["player_name"], "Test QB")
+        self.assertEqual(
+            result["profiles"][0]["season_stats"][0]["stats"]["passing_yards"],
+            2500,
+        )
+        self.assertEqual(
+            result["profiles"][0]["season_stats"][0]["sources"]["passing_yards"],
+            "https://example.test/stats",
+        )
+        self.assertEqual(query_rows.call_count, 2)
+        self.assertEqual(query_rows.call_args_list[0].args[1], ("QB",))
+
+    @patch("vercel.main._query_rows")
+    def test_college_comparisons_endpoint_rejects_invalid_position(
+        self, query_rows
+    ) -> None:
+        with self.assertRaises(HTTPException) as error:
+            list_college_comparisons("OL")
+
+        self.assertEqual(error.exception.status_code, 400)
+        query_rows.assert_not_called()
 
     @patch("vercel.main._query_rows")
     def test_list_runs_returns_saved_run_metadata(self, query_rows) -> None:

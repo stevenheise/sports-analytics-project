@@ -194,6 +194,28 @@
         background: var(--gold);
         box-shadow: 0 3px 9px rgb(16 16 16 / 15%);
       }
+      .college-controls {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: .85rem;
+        padding: 0 1.2rem 1rem;
+      }
+      .college-controls select { width: 100%; min-width: 0; }
+      .similarity-bar {
+        height: 12px;
+        min-width: 90px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #e8ebef;
+      }
+      .similarity-bar span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #c89000, var(--gold));
+      }
+      #college-radar svg { display: block; width: min(100%, 420px); height: auto; margin: 1rem auto; }
+      .college-legend { color: var(--muted); font-size: .82rem; padding: 0 1.2rem 1rem; }
       .page { display: none; }
       .page.active { display: block; }
       .page-intro { margin: 0 0 1rem; }
@@ -231,6 +253,7 @@
       <nav class="page-nav" aria-label="Dashboard pages">
         <a href="#overview" data-page-link="overview">Overview</a>
         <a href="#players" data-page-link="players">Player Value</a>
+        <a href="#prospects" data-page-link="prospects">Prospect Comparisons</a>
         <a href="#turnovers" data-page-link="turnovers">Turnover Margin</a>
         <a href="#defense" data-page-link="defense">Defense by Blitz</a>
       </nav>
@@ -329,6 +352,44 @@
         </section>
         </div>
       </section>
+      <section class="page" id="prospects-page">
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Historical Steelers and college prospects</h2>
+              <p class="description">Compare source-backed college profiles at the same position. Similarity describes statistical profiles, not NFL success. Physical measurements are reported separately unless the combined-score option is selected.</p>
+            </div>
+            <div class="college-controls">
+              <label for="college-position">Position group
+                <select id="college-position">
+                  <option>QB</option><option>RB</option><option>WR</option>
+                  <option>LB</option><option>DB</option><option>DL</option>
+                </select>
+              </label>
+              <label for="college-player">Player profile
+                <select id="college-player" disabled><option>Loading profiles…</option></select>
+              </label>
+              <label for="college-measurements">Score settings
+                <select id="college-measurements">
+                  <option value="false">Statistics only</option>
+                  <option value="true">Include measurements</option>
+                </select>
+              </label>
+            </div>
+            <p id="college-status" class="college-legend" role="status" aria-live="polite">College data is loaded from TiDB.</p>
+            <div class="table-wrap" id="college-profile-details"></div>
+            <div class="table-wrap" id="college-rankings"></div>
+            <p class="college-legend"><strong>Similarity score bars</strong></p>
+            <div class="player-list" id="college-score-bars" aria-label="Top college profile similarity scores"></div>
+            <p class="college-legend"><strong>Per-metric similarity heatmap</strong></p>
+            <div class="table-wrap" id="college-heatmap"></div>
+            <p class="college-legend"><strong>Closest comparison percentile radar</strong></p>
+            <div id="college-radar"></div>
+            <div class="table-wrap" id="college-metrics"></div>
+            <p class="college-legend">A higher value is not inherently better for every statistic (for example, interceptions or sack rate); read the underlying metric and position context.</p>
+            <div class="table-wrap" id="college-seasons"></div>
+            <p class="college-legend">Unavailable statistics remain missing. Each season row lists the recorded source and game count; only shared metrics with sufficient same-position peers receive a score.</p>
+          </section>
+      </section>
       <p class="footnote">
         These are descriptive summaries, not causal estimates. Blitz-count data is
         limited to charted plays and does not identify man/zone coverage, blitzer
@@ -366,11 +427,13 @@
         players: "players-page",
         turnovers: "turnovers-page",
         defense: "defense-page",
+        prospects: "prospects-page",
       };
       let savedPlayerValues = [];
       let rosterStatusAvailable = false;
       let retirementStatusAvailable = false;
       let playerProfileAvailable = false;
+      let collegeProfiles = [];
 
       function showPage() {
         const page = window.location.hash.slice(1) || "overview";
@@ -386,6 +449,7 @@
           }
         }
         renderPlayerValues(savedPlayerValues);
+        if (activePage === "prospects") loadCollegeComparisons();
       }
 
       function productionValue(record, metric, isFreeAgentBoard) {
@@ -695,6 +759,334 @@
         container.append(table);
       }
 
+      function renderCollegeTable(containerId, columns, rows) {
+        const container = document.getElementById(containerId);
+        container.replaceChildren();
+        const table = document.createElement("table");
+        const header = document.createElement("thead");
+        const headerRow = document.createElement("tr");
+        for (const [, title] of columns) {
+          const cell = document.createElement("th");
+          cell.scope = "col";
+          cell.textContent = title;
+          headerRow.append(cell);
+        }
+        header.append(headerRow);
+        const body = document.createElement("tbody");
+        if (rows.length === 0) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = columns.length;
+          cell.className = "empty";
+          cell.textContent = "No sourced comparison data is available.";
+          row.append(cell);
+          body.append(row);
+        }
+        for (const record of rows) {
+          const row = document.createElement("tr");
+          for (const [key] of columns) {
+            const cell = document.createElement("td");
+            const value = record[key];
+            cell.textContent = value === null || value === undefined || value === ""
+              ? "—"
+              : String(value);
+            row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(header, body);
+        container.append(table);
+      }
+
+      function renderCollegeVisuals(comparisons, subject) {
+        const bars = document.querySelector("#college-score-bars");
+        const heatmap = document.querySelector("#college-heatmap");
+        const radar = document.querySelector("#college-radar");
+        bars.replaceChildren();
+        heatmap.replaceChildren();
+        radar.replaceChildren();
+        if (comparisons.length === 0) {
+          bars.textContent = "No scored same-position comparisons are available.";
+          return;
+        }
+
+        for (const comparison of comparisons) {
+          const row = document.createElement("div");
+          row.className = "player-bar-row";
+          const name = document.createElement("span");
+          name.className = "player-bar-name";
+          name.textContent = comparison.player_name;
+          const track = document.createElement("span");
+          track.className = "player-bar-track";
+          const bar = document.createElement("span");
+          bar.className = "player-bar";
+          bar.style.width = `${Math.max(0, Math.min(100, Number(comparison.similarity_score)))}%`;
+          track.append(bar);
+          const score = document.createElement("span");
+          score.textContent = `${Number(comparison.similarity_score).toFixed(1)}%`;
+          row.append(name, track, score);
+          bars.append(row);
+        }
+
+        const metricNames = [...new Set(
+          comparisons.flatMap((comparison) =>
+            comparison.statistical_contributions.map((item) => item.metric)
+          )
+        )];
+        const table = document.createElement("table");
+        const head = document.createElement("thead");
+        const header = document.createElement("tr");
+        for (const label of ["Metric", ...comparisons.map((item) => item.player_name)]) {
+          const cell = document.createElement("th");
+          cell.textContent = label;
+          header.append(cell);
+        }
+        head.append(header);
+        const body = document.createElement("tbody");
+        for (const metric of metricNames) {
+          const row = document.createElement("tr");
+          const label = document.createElement("th");
+          label.textContent = metric;
+          row.append(label);
+          for (const comparison of comparisons) {
+            const cell = document.createElement("td");
+            const item = comparison.statistical_contributions.find(
+              (contribution) => contribution.metric === metric
+            );
+            if (item) {
+              const score = Math.max(0, Math.min(100, Number(item.similarity)));
+              cell.textContent = `${score.toFixed(1)}%`;
+              cell.style.backgroundColor = `rgba(255, 182, 18, ${0.15 + score / 100 * 0.7})`;
+              cell.style.textAlign = "center";
+            } else {
+              cell.textContent = "Unavailable";
+            }
+            row.append(cell);
+          }
+          body.append(row);
+        }
+        table.append(head, body);
+        heatmap.append(table);
+
+        const contributions = comparisons[0].statistical_contributions;
+        if (contributions.length < 3) {
+          radar.textContent = "At least three shared statistics are needed for a radar chart.";
+          return;
+        }
+        const namespace = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(namespace, "svg");
+        svg.setAttribute("viewBox", "0 0 320 320");
+        svg.setAttribute("role", "img");
+        svg.setAttribute(
+          "aria-label",
+          `College-statistic percentile radar for ${subject.player_name} and ${comparisons[0].player_name}`
+        );
+        const center = 160;
+        const radius = 105;
+        for (const ringRadius of [radius / 2, radius]) {
+          const ring = document.createElementNS(namespace, "circle");
+          ring.setAttribute("cx", String(center));
+          ring.setAttribute("cy", String(center));
+          ring.setAttribute("r", String(ringRadius));
+          ring.setAttribute("fill", "none");
+          ring.setAttribute("stroke", "#d7dbe0");
+          svg.append(ring);
+        }
+        const makePoints = (key) => contributions.map((item, index) => {
+          const angle = -Math.PI / 2 + 2 * Math.PI * index / contributions.length;
+          const percentile = Math.max(0, Math.min(100, Number(item[key]))) / 100;
+          return `${center + Math.cos(angle) * radius * percentile},${center + Math.sin(angle) * radius * percentile}`;
+        }).join(" ");
+        for (const [key, fill, stroke] of [
+          ["subject_percentile", "#ffb61266", "#c89000"],
+          ["candidate_percentile", "#10101022", "#101010"],
+        ]) {
+          const polygon = document.createElementNS(namespace, "polygon");
+          polygon.setAttribute("points", makePoints(key));
+          polygon.setAttribute("fill", fill);
+          polygon.setAttribute("stroke", stroke);
+          polygon.setAttribute("stroke-width", "2");
+          svg.append(polygon);
+        }
+        contributions.forEach((item, index) => {
+          const angle = -Math.PI / 2 + 2 * Math.PI * index / contributions.length;
+          const label = document.createElementNS(namespace, "text");
+          label.setAttribute("x", String(center + Math.cos(angle) * (radius + 28)));
+          label.setAttribute("y", String(center + Math.sin(angle) * (radius + 28)));
+          label.setAttribute("text-anchor", "middle");
+          label.setAttribute("font-size", "9");
+          label.textContent = item.metric;
+          svg.append(label);
+        });
+        const legend = document.createElement("p");
+        legend.textContent = `${subject.player_name} (gold) · ${comparisons[0].player_name} (black)`;
+        legend.className = "college-legend";
+        radar.append(svg, legend);
+      }
+
+      async function loadCollegeComparisons() {
+        if (window.location.hash.slice(1) !== "prospects") return;
+        const position = document.querySelector("#college-position").value;
+        const status = document.querySelector("#college-status");
+        const playerSelect = document.querySelector("#college-player");
+        const measurements = document.querySelector("#college-measurements").value;
+        status.textContent = "Loading college-comparison profiles…";
+        try {
+          const params = new URLSearchParams({ position_group: position });
+          const knownSelection = collegeProfiles.find(
+            (profile) => profile.player_key === playerSelect.value
+              && profile.position_group === position
+          );
+          if (knownSelection) {
+            params.set("subject_key", playerSelect.value);
+            params.set("include_measurements", measurements);
+          }
+          const response = await fetch(`/api/college-comparisons?${params}`);
+          const payload = await response.json().catch(() => ({
+            detail: `Could not read the college-comparison response (HTTP ${response.status}).`,
+          }));
+          if (!response.ok) throw new Error(payload.detail || "Could not load college profiles.");
+          collegeProfiles = payload.profiles;
+          playerSelect.replaceChildren();
+          for (const profile of collegeProfiles) {
+            const option = document.createElement("option");
+            option.value = profile.player_key;
+            option.textContent = `${profile.player_name} · ${profile.player_type === "prospect" ? "Prospect" : "Historical"}`;
+            playerSelect.append(option);
+          }
+          playerSelect.disabled = collegeProfiles.length === 0;
+          if (collegeProfiles.length === 0) {
+            status.textContent = "No profiles are stored yet. Open Prospect Comparisons in the local Streamlit app to initialize profiles and add prospects.";
+            renderCollegeTable("college-rankings", [["player", "Comparison"]], []);
+            renderCollegeTable("college-metrics", [["metric", "Metric"]], []);
+            renderCollegeTable("college-seasons", [["season", "Season"]], []);
+            renderCollegeTable("college-profile-details", [["field", "Profile"]], []);
+            renderCollegeVisuals([], null);
+            return;
+          }
+          const selectedProfile = collegeProfiles.find(
+            (profile) => profile.player_key === playerSelect.value
+          ) || collegeProfiles[0];
+          playerSelect.value = selectedProfile.player_key;
+          if (!payload.comparisons) {
+            await loadCollegeComparisons();
+            return;
+          }
+          renderCollegeTable(
+            "college-profile-details",
+            [["field", "Profile detail"], ["value", "Value"]],
+            [
+              { field: "Profile type", value: selectedProfile.player_type },
+              { field: "College", value: selectedProfile.college },
+              { field: "Draft class", value: selectedProfile.draft_class },
+              {
+                field: "Height / weight",
+                value: `${selectedProfile.height_inches ?? "—"} in / ${selectedProfile.weight_lb ?? "—"} lb`,
+              },
+              {
+                field: "Combine results",
+                value: JSON.stringify(selectedProfile.combine_results || {}),
+              },
+              {
+                field: "NFL accomplishments (reference only)",
+                value: (selectedProfile.accomplishments || [])
+                  .map((item) => item.description)
+                  .join("; "),
+              },
+              {
+                field: "Profile source URLs",
+                value: Object.values(selectedProfile.profile_sources || {}).join("; "),
+              },
+            ]
+          );
+          const comparisons = payload.comparisons;
+          const ranked = comparisons.filter(
+            (comparison) => comparison.similarity_score !== null
+          );
+          renderCollegeTable(
+            "college-rankings",
+            [
+              ["rank", "Rank"],
+              ["player_name", "Closest profile"],
+              ["similarity_score", "Similarity (0–100)"],
+              ["statistical_similarity_score", "Statistics"],
+              ["physical_similarity_score", "Measurements"],
+              ["metrics_used", "Metrics used"],
+            ],
+            ranked.slice(0, 3).map((comparison, index) => ({
+              ...comparison,
+              rank: index + 1,
+              similarity_score: comparison.similarity_score === null
+                ? "Unavailable"
+                : Number(comparison.similarity_score).toFixed(1),
+              statistical_similarity_score: comparison.statistical_similarity_score === null
+                ? "Unavailable"
+                : Number(comparison.statistical_similarity_score).toFixed(1),
+              physical_similarity_score: comparison.physical_similarity_score === null
+                ? "Unavailable"
+                : Number(comparison.physical_similarity_score).toFixed(1),
+            }))
+          );
+          renderCollegeVisuals(ranked.slice(0, 3), selectedProfile);
+          const detail = ranked[0];
+          renderCollegeTable(
+            "college-metrics",
+            [
+              ["metric", "Metric"],
+              ["prospect_value", "Prospect"],
+              ["historical_value", "Historical player"],
+              ["higher_value", "Higher value"],
+              ["similarity", "Metric similarity"],
+              ["benchmark_count", "Peer count"],
+              ["era_normalization", "Era normalization"],
+            ],
+            detail ? detail.statistical_contributions.map((item) => {
+              const selectedIsProspect = selectedProfile.player_type === "prospect";
+              const prospectValue = selectedIsProspect
+                ? Number(item.subject_value)
+                : Number(item.candidate_value);
+              const historicalValue = selectedIsProspect
+                ? Number(item.candidate_value)
+                : Number(item.subject_value);
+              return {
+                ...item,
+                prospect_value: prospectValue.toFixed(2),
+                historical_value: historicalValue.toFixed(2),
+                higher_value: prospectValue === historicalValue
+                  ? "Equal"
+                  : prospectValue > historicalValue
+                    ? "Prospect"
+                    : "Historical player",
+                similarity: `${Number(item.similarity).toFixed(1)}%`,
+              };
+            }) : []
+          );
+          const seasons = selectedProfile.season_stats || [];
+          renderCollegeTable(
+            "college-seasons",
+            [
+              ["season", "Season"],
+              ["games", "Games"],
+              ["stats", "College statistics"],
+              ["source", "Source"],
+              ["data_status", "Data status"],
+            ],
+            seasons.map((season) => ({
+              ...season,
+              stats: Object.entries(season.stats || {})
+                .map(([name, value]) => `${name}: ${value}`)
+                .join("; "),
+              source: [...new Set(Object.values(season.sources || {}))].join("; "),
+            }))
+          );
+          status.textContent = ranked.length
+            ? `Showing same-position comparisons for ${selectedProfile.player_name}. College data only; similarity is not an NFL-success prediction.`
+            : `Profile loaded for ${selectedProfile.player_name}; not enough shared, source-backed metrics and peers to score a comparison.`;
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      }
+
       async function loadRun(runId) {
         if (!runId) return;
         setStatus("Loading saved analysis…");
@@ -767,6 +1159,12 @@
 
       runSelect.addEventListener("change", () => loadRun(runSelect.value));
       document.querySelector("#refresh").addEventListener("click", loadRuns);
+      document.querySelector("#college-position").addEventListener("change", () => {
+        collegeProfiles = [];
+        loadCollegeComparisons();
+      });
+      document.querySelector("#college-player").addEventListener("change", loadCollegeComparisons);
+      document.querySelector("#college-measurements").addEventListener("change", loadCollegeComparisons);
       window.addEventListener("hashchange", showPage);
       playerSide.addEventListener("change", populatePlayerFilters);
       playerPosition.addEventListener("change", () => renderPlayerValues(savedPlayerValues));
