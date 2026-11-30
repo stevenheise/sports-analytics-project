@@ -139,11 +139,8 @@ def _render_player_leaderboard(
     if is_free_agent_board:
         st.caption(
             f"Top five per group · {metric_label}, ranked within each position group. "
-            "Players explicitly marked "
-            "RET in the latest roster "
-            "snapshot are excluded. Players with no latest roster status are "
-            "included but labeled Unconfirmed; some may no longer be active. "
-            "Players older than 35 are excluded; unknown ages remain eligible. "
+            "Candidates must have confirmed roster and retirement status, a known "
+            "age of 35 or younger, and production in the latest completed season. "
             "Estimated cap hit uses the latest recorded annual cap hit and is "
             "not a market valuation."
         )
@@ -151,6 +148,8 @@ def _render_player_leaderboard(
         st.caption(
             f"Top five per group · {metric_label}, ranked by per-game production / ln(cap hit in dollars), "
             "within each position group. "
+            "Players over 35 with unconfirmed roster/retirement status or marked "
+            "retired are excluded. "
             "Steelers-only scope includes players on the latest listed Steelers roster. Active-player "
             "scope uses players listed as active on the latest roster week."
         )

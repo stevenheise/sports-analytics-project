@@ -46,12 +46,13 @@ default.
 The Player Value page includes a **free-agent candidates** scope:
 players with production in the selected seasons who are not listed on an
 active, reserve, or practice-squad roster in the latest snapshot. Candidates
-must be age 35 or younger when age is available, must also have played in the
-latest completed season, and players explicitly marked retired (`RET`) are
-excluded. Players without a status in the
-snapshot are included but labeled **Unconfirmed**; some may have retired or
-signed elsewhere because the roster data does not establish their current
-availability. This is not a verified transaction feed. Yards, non-QB
+must have a known age of 35 or younger, must also have played in the
+latest completed season, and have confirmed roster and retirement status.
+Players over 35, with unknown age, or with unconfirmed roster/retirement status
+are excluded from this shortlist; players explicitly marked retired (`RET`)
+are excluded as well. On other player scopes, players over 35 are excluded
+only when their roster/retirement status is unconfirmed or they are marked
+retired. This is not a verified transaction feed. Yards, non-QB
 touchdowns, tackles, sacks, and takeaways are divided by games played; the QB
 TD/INT ratio remains a ratio. Rankings are within position group and use the
 same production-to-logarithmic-cap-hit score as the other boards, using the

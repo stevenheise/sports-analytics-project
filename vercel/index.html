@@ -243,7 +243,7 @@
           </div>
           <div class="panel-heading">
             <p id="run-summary" class="callout">Select a saved run to begin.</p>
-            <p class="description">Player Value compares per-game production with historical cap hits. Free-agent candidates are 35 or younger; candidates with unknown ages remain eligible and roster-unconfirmed players are clearly labeled. Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
+            <p class="description">Player Value compares per-game production with historical cap hits. Players over 35 are omitted when roster/retirement status is unconfirmed or they are marked retired. Free-agent candidates must have a known age of 35 or younger and confirmed status. Turnover Margin compares outcomes by turnovers; Defense by Blitz summarizes takeaways on charted pass plays.</p>
           </div>
         </div>
       </section>
@@ -444,17 +444,27 @@
         if (sacksOption) sacksOption.textContent = "Sacks per game";
         if (takeawaysOption) takeawaysOption.textContent = "Takeaways per game";
         playerValueNote.textContent = isFreeAgentBoard
-          ? "Candidates played in the latest completed season, are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot, are not explicitly marked retired (RET), and are age 35 or younger. Players with unknown ages are retained; players with no roster status are labeled Unconfirmed because availability cannot be verified. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
-          : "Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Yards, non-QB touchdowns, tackles, sacks, and takeaways are per game in every player scope; QB TD/INT remains a ratio. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Rank scores divide per-game production by the natural log of cap hit in dollars. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
+          ? "Candidates played in the latest completed season, are not listed on an active, reserve, or practice-squad roster in the latest saved snapshot, have confirmed roster and retirement status, are not explicitly marked retired (RET), and have a known age of 35 or younger. Players with missing age or status data are excluded. Yards, non-QB touchdowns, tackles, sacks, and takeaways are divided by games played; QB TD/INT remains a ratio. Equal per-game production is not broken by games played. Estimated cap hit is the latest recorded annual cap hit in historical contract data, not a market valuation or guaranteed future contract amount."
+          : "Players over 35 with unconfirmed roster/retirement status or marked retired (RET) are excluded. Offense assigns passing and rushing stats to QBs, rushing and receiving to RBs, and receiving to WRs/TEs. Yards, non-QB touchdowns, tackles, sacks, and takeaways are per game in every player scope; QB TD/INT remains a ratio. Steelers-only results use the latest roster saved with this run. Defense counts interceptions and opponent-fumble recoveries as takeaways; forced fumbles are shown separately. Cap hits are summed over the selected seasons. Rank scores divide per-game production by the natural log of cap hit in dollars. Scores are ranked within position group, not across positions. Offensive line and special-team players are omitted because these sources do not provide equivalent individual production statistics for them.";
         const candidates = rows
           .filter((record) => groups.includes(record.position_group)
             && Number(record.games) >= Number(playerMinGames.value)
             && (!isFreeAgentBoard || Number(record.games) > 0)
+            && !(record.age_years !== null
+              && record.age_years !== undefined
+              && Number(record.age_years) > 35
+              && (!Boolean(Number(record.roster_status_known))
+                || !Boolean(Number(record.retirement_status_known))
+                || Boolean(Number(record.is_retired))))
             && (isFreeAgentBoard
               ? !Boolean(Number(record.is_rostered))
                 && !Boolean(Number(record.is_retired))
+                && Boolean(Number(record.roster_status_known))
+                && Boolean(Number(record.retirement_status_known))
                 && Boolean(Number(record.played_latest_completed_season))
-                && (record.age_years === null || record.age_years === undefined || Number(record.age_years) <= 35)
+                && record.age_years !== null
+                && record.age_years !== undefined
+                && Number(record.age_years) <= 35
               : Number(record.cap_hit_m) * 1_000_000 > 1)
             && (playerScope.value !== "active" || Boolean(Number(record.is_active)))
             && productionValue(record, metric, isFreeAgentBoard) > 0)

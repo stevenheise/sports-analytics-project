@@ -151,13 +151,19 @@ class SummarizePlayerValueTests(unittest.TestCase):
         self.assertEqual(current_retired_player_ids(rosters), {"retired"})
 
     def test_free_agent_candidates_use_estimated_cap_hit_for_score(self) -> None:
+        player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "rb1")
+            .then(pl.lit("1998-01-01"))
+            .otherwise(pl.col("birth_date"))
+            .alias("birth_date")
+        )
         players = summarize_player_value(
             self.stats,
             self.contracts,
             [2024],
             current_rostered_ids={"qb1", "db1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
-            player_directory=self.player_directory,
+            player_directory=player_directory,
             latest_completed_season=2025,
         )
 
@@ -213,6 +219,12 @@ class SummarizePlayerValueTests(unittest.TestCase):
         self.assertIsNone(player_age_years(None, date(2026, 11, 27)))
 
     def test_free_agent_candidates_exclude_retired_players(self) -> None:
+        player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "rb1")
+            .then(pl.lit("1998-01-01"))
+            .otherwise(pl.col("birth_date"))
+            .alias("birth_date")
+        )
         players = summarize_player_value(
             self.stats,
             self.contracts,
@@ -220,7 +232,7 @@ class SummarizePlayerValueTests(unittest.TestCase):
             current_rostered_ids={"qb1", "db1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
             current_retired_ids={"wr1"},
-            player_directory=self.player_directory,
+            player_directory=player_directory,
             latest_completed_season=2025,
         )
 
@@ -239,6 +251,7 @@ class SummarizePlayerValueTests(unittest.TestCase):
             self.stats,
             self.contracts,
             [2024],
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
             player_directory=self.player_directory,
             latest_completed_season=2025,
             as_of_date=date(2026, 11, 27),
@@ -253,9 +266,67 @@ class SummarizePlayerValueTests(unittest.TestCase):
         )
 
         self.assertNotIn("qb1", ranked.get_column("player_id").to_list())
-        self.assertIn("rb1", ranked.get_column("player_id").to_list())
+        self.assertIn("wr1", ranked.get_column("player_id").to_list())
+        self.assertNotIn("rb1", ranked.get_column("player_id").to_list())
 
-    def test_free_agent_candidates_include_unknown_status_as_unconfirmed(self) -> None:
+    def test_player_value_excludes_over_35_with_unconfirmed_status(self) -> None:
+        player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "wr1")
+            .then(pl.lit("1988-06-15"))
+            .otherwise(pl.col("birth_date"))
+            .alias("birth_date")
+        )
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            current_roster_status_ids={"wr1", "db1", "rb1"},
+            player_directory=player_directory,
+            latest_completed_season=2025,
+            as_of_date=date(2026, 11, 27),
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("QB", "WR"),
+            "offensive_yards",
+            0,
+            "Entire league",
+        )
+
+        player_ids = set(ranked.get_column("player_id").to_list())
+        self.assertNotIn("qb1", player_ids)
+        self.assertIn("wr1", player_ids)
+
+    def test_player_value_excludes_over_35_marked_retired(self) -> None:
+        player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "wr1")
+            .then(pl.lit("1988-06-15"))
+            .otherwise(pl.col("birth_date"))
+            .alias("birth_date")
+        )
+        players = summarize_player_value(
+            self.stats,
+            self.contracts,
+            [2024],
+            current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
+            current_retired_ids={"wr1"},
+            player_directory=player_directory,
+            latest_completed_season=2025,
+            as_of_date=date(2026, 11, 27),
+        )
+
+        ranked = rank_player_values(
+            players,
+            ("WR",),
+            "offensive_yards",
+            0,
+            "Entire league",
+        )
+
+        self.assertNotIn("wr1", ranked.get_column("player_id").to_list())
+
+    def test_free_agent_candidates_exclude_unknown_status_and_age(self) -> None:
         players = summarize_player_value(
             self.stats,
             self.contracts,
@@ -272,19 +343,22 @@ class SummarizePlayerValueTests(unittest.TestCase):
             "Free-agent candidates",
         )
 
-        self.assertEqual(set(ranked.get_column("player_id").to_list()), {"wr1", "rb1"})
-        self.assertTrue(
-            (ranked.get_column("candidate_status") == "Unconfirmed").all()
-        )
+        self.assertTrue(ranked.is_empty())
 
     def test_free_agent_defensive_tackles_are_ranked_per_game(self) -> None:
+        player_directory = self.player_directory.with_columns(
+            pl.when(pl.col("gsis_id") == "db1")
+            .then(pl.lit("1998-01-01"))
+            .otherwise(pl.col("birth_date"))
+            .alias("birth_date")
+        )
         players = summarize_player_value(
             self.stats,
             self.contracts,
             [2024],
             current_rostered_ids={"qb1"},
             current_roster_status_ids={"qb1", "wr1", "db1", "rb1"},
-            player_directory=self.player_directory,
+            player_directory=player_directory,
             latest_completed_season=2025,
         )
 

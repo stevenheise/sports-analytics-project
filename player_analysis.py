@@ -485,12 +485,25 @@ def rank_player_values(
         pl.col("position_group").is_in(position_groups)
         & (pl.col("games") >= minimum_games)
     )
+    older_unconfirmed_or_retired = (
+        pl.col("age_years").is_not_null()
+        & (pl.col("age_years") > 35)
+        & (
+            ~pl.col("roster_status_known")
+            | ~pl.col("retirement_status_known")
+            | pl.col("is_retired")
+        )
+    )
+    filtered = filtered.filter(~older_unconfirmed_or_retired)
     if is_free_agent_scope:
         filtered = filtered.filter(
             ~pl.col("is_rostered")
             & ~pl.col("is_retired")
+            & pl.col("roster_status_known")
+            & pl.col("retirement_status_known")
             & pl.col("played_latest_completed_season")
-            & (pl.col("age_years").is_null() | (pl.col("age_years") <= 35))
+            & pl.col("age_years").is_not_null()
+            & (pl.col("age_years") <= 35)
             & (pl.col("games") > 0)
         )
     else:
