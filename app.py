@@ -22,6 +22,7 @@ from college_data import (
     CollegeDataSourceError,
     fetch_player_seasons,
     fetch_season_player_pool,
+    parse_sourced_season_csv,
 )
 from database import (
     DatabaseConfigurationError,
@@ -366,6 +367,70 @@ def _render_college_comparisons() -> None:
                     st.error(str(exc))
                 except (DatabaseConfigurationError, mysql.connector.Error) as exc:
                     st.error(f"Could not save college statistics: {exc}")
+
+    with st.expander("Import historical stats with sources"):
+        st.caption(
+            "Use this for seasons or statistics unavailable from CFBD. Each row "
+            "must include the season, games played, one raw statistic total, and "
+            "a source URL for that statistic. Do not enter NFL statistics."
+        )
+        st.download_button(
+            "Download CSV template",
+            data="season,games,stat,value,source_url\n",
+            file_name="historical_college_stats_template.csv",
+            mime="text/csv",
+        )
+        historical_csv = st.file_uploader(
+            "Sourced college-stat CSV",
+            type=["csv"],
+            key=f"historical_stats_csv_{selected_key}",
+        )
+        if st.button(
+            "Import sourced college stats",
+            key=f"historical_stats_import_{selected_key}",
+            disabled=historical_csv is None,
+        ):
+            try:
+                if historical_csv is None:
+                    raise ValueError("Choose a CSV file to import.")
+                season_rows = parse_sourced_season_csv(historical_csv.getvalue())
+                existing_rows = {
+                    int(row["season"]): row
+                    for row in subject.get("season_stats", [])
+                    if isinstance(row, dict)
+                }
+                for season_row in season_rows:
+                    existing = existing_rows.get(int(season_row["season"]))
+                    if not existing:
+                        continue
+                    existing_games = existing.get("games")
+                    if (
+                        existing_games is not None
+                        and int(existing_games) != int(season_row["games"])
+                    ):
+                        raise ValueError(
+                            "Imported games-played count conflicts with the "
+                            f"stored count for season {season_row['season']}."
+                        )
+                    merged_stats = dict(existing.get("stats") or {})
+                    merged_stats.update(season_row["stats"])
+                    merged_sources = dict(existing.get("sources") or {})
+                    merged_sources.update(season_row["sources"])
+                    season_row["stats"] = merged_stats
+                    season_row["sources"] = merged_sources
+                save_college_comparison_seasons(
+                    str(subject["player_key"]), season_rows
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            except (DatabaseConfigurationError, mysql.connector.Error) as exc:
+                st.error(f"Could not save historical college statistics: {exc}")
+            else:
+                st.success(
+                    f"Imported cited statistics for {len(season_rows)} "
+                    f"college season(s) for {subject['player_name']}."
+                )
+                st.rerun()
 
     season_rows = subject.get("season_stats")
     if isinstance(season_rows, list) and season_rows:

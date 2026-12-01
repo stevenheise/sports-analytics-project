@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import math
 import os
 from collections.abc import Mapping, Sequence
+from datetime import date
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -65,6 +68,77 @@ _STAT_ALIASES = {
 
 class CollegeDataSourceError(RuntimeError):
     """Raised when the configured college-data source cannot supply a response."""
+
+
+def parse_sourced_season_csv(content: bytes) -> list[dict[str, object]]:
+    """Parse historical season totals while requiring a source per statistic."""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("The CSV must be encoded as UTF-8.") from exc
+    reader = csv.DictReader(io.StringIO(text))
+    required_columns = {"season", "games", "stat", "value", "source_url"}
+    if reader.fieldnames is None or not required_columns.issubset(reader.fieldnames):
+        raise ValueError(
+            "CSV needs these columns: season, games, stat, value, source_url."
+        )
+
+    stats_by_season: dict[int, dict[str, object]] = {}
+    allowed_stats = set(_STAT_ALIASES.values()) | {"defensive_interceptions"}
+    for line_number, row in enumerate(reader, start=2):
+        if not row or not any(str(value or "").strip() for value in row.values()):
+            continue
+        try:
+            season = int(str(row["season"]).strip())
+            games = _number(row["games"])
+            value = _number(row["value"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"CSV line {line_number} has invalid numeric data.") from exc
+        if season < 1869 or season > date.today().year:
+            raise ValueError(f"CSV line {line_number} has an invalid season.")
+        if games is None or games <= 0 or value is None or value < 0:
+            raise ValueError(
+                f"CSV line {line_number} needs positive games and a nonnegative stat value."
+            )
+        stat_name = str(row["stat"] or "").strip().lower()
+        if stat_name not in allowed_stats or stat_name == "games":
+            raise ValueError(
+                f"CSV line {line_number} has unsupported stat '{stat_name}'."
+            )
+        source_url = str(row["source_url"] or "").strip()
+        if not source_url.startswith(("https://", "http://")):
+            raise ValueError(
+                f"CSV line {line_number} needs an http(s) source URL."
+            )
+        season_row = stats_by_season.setdefault(
+            season,
+            {
+                "season": season,
+                "games": games,
+                "stats": {},
+                "sources": {},
+                "data_status": "available",
+            },
+        )
+        if season_row["games"] != games:
+            raise ValueError(
+                f"CSV line {line_number} has a different game count for season {season}."
+            )
+        stats = season_row["stats"]
+        sources = season_row["sources"]
+        if not isinstance(stats, dict) or not isinstance(sources, dict):
+            raise TypeError("Expected parsed stats and sources to be dictionaries.")
+        if stat_name in stats:
+            raise ValueError(
+                f"CSV line {line_number} duplicates {stat_name} for season {season}."
+            )
+        stats[stat_name] = value
+        sources[stat_name] = source_url
+        sources["games"] = source_url
+
+    if not stats_by_season:
+        raise ValueError("CSV contains no sourced statistic rows.")
+    return [stats_by_season[season] for season in sorted(stats_by_season)]
 
 
 def fetch_team_player_season(

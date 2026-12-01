@@ -7,6 +7,7 @@ from college_data import (
     fetch_player_seasons,
     fetch_season_player_pool,
     fetch_team_player_season,
+    parse_sourced_season_csv,
 )
 
 
@@ -165,6 +166,47 @@ class CollegeDataTests(unittest.TestCase):
             .get_header("Authorization")
             .startswith("Bearer ")
         )
+
+    def test_sourced_historical_csv_groups_stats_and_preserves_citations(self):
+        content = (
+            "season,games,stat,value,source_url\n"
+            "2000,11,passing_yards,2400,https://example.test/guide\n"
+            "2000,11,passing_tds,20,https://example.test/guide\n"
+            "2001,12,passing_yards,2600,https://example.test/2001\n"
+        ).encode()
+
+        rows = parse_sourced_season_csv(content)
+
+        self.assertEqual([row["season"] for row in rows], [2000, 2001])
+        self.assertEqual(rows[0]["games"], 11)
+        self.assertEqual(rows[0]["stats"], {
+            "passing_yards": 2400,
+            "passing_tds": 20,
+        })
+        self.assertEqual(
+            rows[0]["sources"]["passing_yards"],
+            "https://example.test/guide",
+        )
+        self.assertEqual(
+            rows[0]["sources"]["games"],
+            "https://example.test/guide",
+        )
+
+    def test_sourced_historical_csv_rejects_missing_sources_and_duplicate_stats(self):
+        missing_source = (
+            "season,games,stat,value,source_url\n"
+            "2000,11,passing_yards,2400,\n"
+        ).encode()
+        duplicate_stat = (
+            "season,games,stat,value,source_url\n"
+            "2000,11,passing_yards,2400,https://example.test/guide\n"
+            "2000,11,passing_yards,2500,https://example.test/guide\n"
+        ).encode()
+
+        with self.assertRaisesRegex(ValueError, "source URL"):
+            parse_sourced_season_csv(missing_source)
+        with self.assertRaisesRegex(ValueError, "duplicates"):
+            parse_sourced_season_csv(duplicate_stat)
 
 
 if __name__ == "__main__":

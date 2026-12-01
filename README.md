@@ -221,7 +221,23 @@ college data.
 Historical Steelers identities are seeded without unsourced college details or
 statistics. To calculate matches for a historical player, add that player's
 verified college and season details, then fetch their college stats from the
-profile refresh panel. No prospect needs to be entered individually.
+profile refresh panel. If CFBD has no matching data for an older season, use
+**Import historical stats with sources** and upload a UTF-8 CSV with these
+columns:
+
+```csv
+season,games,stat,value,source_url
+```
+
+Use one row per statistic and season. `stat` must be a supported raw total such
+as `passing_yards`, `pass_completions`, `rushing_yards`, `receiving_yards`,
+`tackles`, `sacks`, or `defensive_interceptions`; do not enter derived rates.
+Every row must include the same games-played count for its season and an
+http(s) source URL supporting both the game count and statistic. The importer
+rejects missing citations, duplicate statistic rows, invalid values, and
+conflicting game counts. Prefer official college media guides and NCAA
+historical records; use Sports Reference when it provides the relevant college
+season data. No prospect needs to be entered individually.
 
 CFBD may not provide complete statistics for older college eras or advanced
 measures such as yards after contact and missed tackles forced. A missing value
