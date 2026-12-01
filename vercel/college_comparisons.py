@@ -27,6 +27,29 @@ HISTORICAL_STEELERS_PLAYERS = (
 
 POSITION_GROUPS = ("QB", "RB", "WR", "LB", "DB", "DL")
 
+_COLLEGE_POSITION_GROUPS = {
+    "QB": "QB",
+    "RB": "RB",
+    "HB": "RB",
+    "FB": "RB",
+    "WR": "WR",
+    "LB": "LB",
+    "ILB": "LB",
+    "OLB": "LB",
+    "MLB": "LB",
+    "DB": "DB",
+    "CB": "DB",
+    "S": "DB",
+    "FS": "DB",
+    "SS": "DB",
+    "SAF": "DB",
+    "DL": "DL",
+    "DE": "DL",
+    "DT": "DL",
+    "NT": "DL",
+    "EDGE": "DL",
+}
+
 POSITION_METRICS: dict[str, tuple[str, ...]] = {
     "QB": (
         "completion_pct",
@@ -78,6 +101,13 @@ POSITION_METRICS: dict[str, tuple[str, ...]] = {
         "forced_fumbles_per_game",
     ),
 }
+
+
+def position_group_for_college_position(position: object) -> str | None:
+    """Map a CFBD roster/stat position to a supported comparison group."""
+    normalized = str(position or "").strip().upper()
+    return _COLLEGE_POSITION_GROUPS.get(normalized)
+
 
 _RATE_METRICS = {
     "passing_yards_per_game": "passing_yards",

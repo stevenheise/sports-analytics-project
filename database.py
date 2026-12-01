@@ -370,6 +370,83 @@ def save_college_comparison_seasons(
         connection.close()
 
 
+def sync_college_comparison_player_pool(
+    profiles: list[dict[str, object]],
+) -> None:
+    """Upsert one season's automatically sourced college-player profiles."""
+    profile_rows = []
+    season_rows = []
+    for profile in profiles:
+        season = profile.get("season_stats")
+        if not isinstance(season, dict):
+            continue
+        player_key = str(profile["player_key"])
+        source_url = str(season.get("source_url") or "")
+        profile_rows.append(
+            (
+                player_key,
+                "college_player",
+                str(profile["player_name"]),
+                str(profile["position_group"]),
+                str(profile["college"]),
+                json.dumps({"college_stats": source_url}) if source_url else None,
+            )
+        )
+        season_rows.append(
+            (
+                player_key,
+                int(season["season"]),
+                season.get("games"),
+                json.dumps(season.get("stats", {})),
+                json.dumps(season.get("sources", {})),
+                season.get(
+                    "data_status",
+                    "available" if season.get("stats") else "unavailable",
+                ),
+            )
+        )
+    if not profile_rows:
+        return
+
+    connection = _connect_to_database()
+    try:
+        with connection.cursor() as cursor:
+            cursor.executemany(
+                f"""
+                INSERT INTO {COLLEGE_COMPARISON_PROFILES_TABLE_NAME} (
+                    player_key, player_type, player_name, position_group,
+                    college, profile_sources_json
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    player_type = VALUES(player_type),
+                    player_name = VALUES(player_name),
+                    position_group = VALUES(position_group),
+                    college = VALUES(college),
+                    profile_sources_json = VALUES(profile_sources_json)
+                """,
+                profile_rows,
+            )
+            cursor.executemany(
+                f"""
+                INSERT INTO {COLLEGE_COMPARISON_STATS_TABLE_NAME} (
+                    player_key, season, games, stats_json, sources_json, data_status
+                ) VALUES (%s, %s, %s, %s, %s, %s)
+                ON DUPLICATE KEY UPDATE
+                    games = VALUES(games),
+                    stats_json = VALUES(stats_json),
+                    sources_json = VALUES(sources_json),
+                    data_status = VALUES(data_status)
+                """,
+                season_rows,
+            )
+        connection.commit()
+    except mysql.connector.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 def load_college_comparison_profiles(
     position_group: str | None = None,
 ) -> list[dict[str, object]]:

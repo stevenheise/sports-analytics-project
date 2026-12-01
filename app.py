@@ -18,7 +18,11 @@ from vercel.college_comparisons import (
     derive_college_metrics,
     historical_player_seeds,
 )
-from college_data import CollegeDataSourceError, fetch_player_seasons
+from college_data import (
+    CollegeDataSourceError,
+    fetch_player_seasons,
+    fetch_season_player_pool,
+)
 from database import (
     DatabaseConfigurationError,
     initialize_college_comparison_tables,
@@ -26,6 +30,7 @@ from database import (
     save_analysis_summaries,
     save_college_comparison_profile,
     save_college_comparison_seasons,
+    sync_college_comparison_player_pool,
 )
 from nfl_data import DATA_DIR, load_ftn_charting as read_ftn_charting
 from nfl_data import load_play_by_play as read_play_by_play
@@ -48,11 +53,11 @@ from play_analysis import (
 
 
 def _render_college_comparisons() -> None:
-    st.subheader("Historical Steelers and college prospect comparisons")
+    st.subheader("Historical Steelers player matches")
     st.caption(
-        "College production is compared only within position. Percentile-based "
-        "similarity describes statistical profiles; it is not a prediction of "
-        "NFL success. Missing data is left unavailable."
+        "Select a historical Steelers player to rank the 10 closest same-position "
+        "players from a sourced college season. Candidates are not confirmed "
+        "NFL Draft entrants, and similarity is not a prediction of NFL success."
     )
     try:
         initialize_college_comparison_tables()
@@ -68,6 +73,34 @@ def _render_college_comparisons() -> None:
         return
 
     position = st.selectbox("Position group", POSITION_GROUPS, key="college_position")
+    candidate_season = st.number_input(
+        "College season for player matches",
+        min_value=2000,
+        max_value=date.today().year,
+        value=max(2000, date.today().year - 1),
+        step=1,
+        key="college_candidate_season",
+        help=(
+            "The pool includes same-position players with statistics in that "
+            "season; it is not a list of confirmed NFL draft entrants."
+        ),
+    )
+    if st.button("Load college players for this season", key="college_pool_refresh"):
+        try:
+            with st.spinner("Loading sourced college player statistics…"):
+                player_pool = fetch_season_player_pool(int(candidate_season))
+                sync_college_comparison_player_pool(player_pool)
+        except CollegeDataSourceError as exc:
+            st.error(str(exc))
+        except (DatabaseConfigurationError, mysql.connector.Error) as exc:
+            st.error(f"Could not save the college player pool: {exc}")
+        else:
+            st.success(
+                f"Loaded {len(player_pool):,} sourced college player profiles "
+                f"for the {int(candidate_season)} season."
+            )
+            st.rerun()
+
     position_profiles = [
         profile for profile in profiles
         if profile["position_group"] == position
@@ -78,7 +111,7 @@ def _render_college_comparisons() -> None:
     ):
         st.info("No historical Steelers profiles are registered for this position.")
 
-    with st.expander("Add a prospect or historical profile"):
+    with st.expander("Add or update a historical Steelers profile"):
         with st.form("college_profile_form", clear_on_submit=True):
             name = st.text_input("Player name")
             college = st.text_input("College")
@@ -87,17 +120,6 @@ def _render_college_comparisons() -> None:
                 POSITION_GROUPS,
                 index=POSITION_GROUPS.index(position),
                 key="college_profile_position",
-            )
-            player_type = st.selectbox(
-                "Profile type",
-                ("Prospect", "Historical Steelers player"),
-            )
-            draft_class = st.number_input(
-                "Draft class (prospects only)",
-                min_value=1900,
-                max_value=2100,
-                value=2026,
-                step=1,
             )
             height_inches = st.number_input(
                 "Height (inches; leave 0 if unavailable)",
@@ -185,7 +207,7 @@ def _render_college_comparisons() -> None:
                     )
                 else:
                     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-                    key_prefix = "prospect" if player_type == "Prospect" else "historical"
+                    key_prefix = "historical"
                     slug = slug[:48] or uuid4().hex
                     known_profile = next(
                         (
@@ -200,11 +222,7 @@ def _render_college_comparisons() -> None:
                     player_key = (
                         str(known_profile["player_key"])
                         if key_prefix == "historical" and known_profile
-                        else (
-                            f"prospect:{profile_position.lower()}:{int(draft_class)}:{slug}"
-                            if key_prefix == "prospect"
-                            else f"historical:{slug}"
-                        )
+                        else f"historical:{slug}"
                     )
                     try:
                         save_college_comparison_profile(
@@ -213,11 +231,7 @@ def _render_college_comparisons() -> None:
                             player_name=name.strip(),
                             position_group=profile_position,
                             college=college.strip() or None,
-                            draft_class=(
-                                int(draft_class)
-                                if key_prefix == "prospect"
-                                else None
-                            ),
+                            draft_class=None,
                             height_inches=height_inches or None,
                             weight_lb=weight_lb or None,
                             combine_results={
@@ -274,21 +288,27 @@ def _render_college_comparisons() -> None:
 
     if not position_profiles:
         return
+    historical_profiles = [
+        profile
+        for profile in position_profiles
+        if profile.get("player_type") == "historical"
+    ]
+    if not historical_profiles:
+        return
     profile_labels = {
         str(profile["player_key"]): (
-            f"{profile['player_name']} · "
-            f"{'Prospect' if profile['player_type'] == 'prospect' else 'Historical'}"
+            str(profile["player_name"])
         )
-        for profile in position_profiles
+        for profile in historical_profiles
     }
     selected_key = st.selectbox(
-        "Player profile",
+        "Historical Steelers player",
         list(profile_labels),
         format_func=profile_labels.__getitem__,
         key="college_selected_profile",
     )
     subject = next(
-        profile for profile in position_profiles
+        profile for profile in historical_profiles
         if profile["player_key"] == selected_key
     )
     college = str(subject.get("college") or "")
@@ -416,26 +436,21 @@ def _render_college_comparisons() -> None:
             }
         )
 
-    opposing_type = (
-        "historical" if subject.get("player_type") == "prospect" else "prospect"
-    )
     candidates = [
         profile for profile in position_profiles
-        if profile.get("player_type") == opposing_type
+        if profile.get("player_type") == "college_player"
+        and any(
+            int(row.get("season") or 0) == int(candidate_season)
+            for row in profile.get("season_stats", [])
+        )
     ]
-    combine_measurements = st.checkbox(
-        "Combine physical measurements with statistical similarity",
-        value=False,
-        help=(
-            "Measurements remain a separate score unless selected. If selected, "
-            "available physical metrics are included in the overall score."
-        ),
-    )
-    weight_names = [
-        *POSITION_METRICS[position],
-        "height_inches",
-        "weight_lb",
-    ]
+    if not candidates:
+        st.info(
+            f"No college-player pool is loaded for {int(candidate_season)}. "
+            "Load the season above to generate automatic same-position matches."
+        )
+        return
+    weight_names = list(POSITION_METRICS[position])
     with st.expander("Adjust comparison metric weights"):
         weights = {
             metric: st.slider(
@@ -452,34 +467,45 @@ def _render_college_comparisons() -> None:
         subject,
         candidates,
         weights=weights,
-        include_measurements=combine_measurements,
+        include_measurements=False,
     )
     ranked = [row for row in comparisons if row["similarity_score"] is not None]
     if not ranked:
         st.info(
-            "No same-position comparison can be scored yet. The model requires "
-            "enough comparable profiles with shared, source-backed metrics."
+            "No scores are available yet. The selected historical player needs "
+            "sourced college statistics that overlap with the loaded player pool."
         )
         return
-    st.subheader("Closest profile comparisons")
+    st.subheader("Top 10 college player matches")
+    st.caption(
+        "Candidates are players with statistics in the selected season, not "
+        "verified NFL Draft entrants. Similarity uses college statistics only."
+    )
     st.dataframe(
         [
             {
                 "Rank": rank,
                 "Player": result["player_name"],
+                "College": next(
+                    (
+                        str(profile.get("college") or "Unavailable")
+                        for profile in candidates
+                        if profile.get("player_key") == result["player_key"]
+                    ),
+                    "Unavailable",
+                ),
                 "Overall similarity": result["similarity_score"],
                 "Statistical similarity": result["statistical_similarity_score"],
-                "Physical similarity": result["physical_similarity_score"],
                 "Metrics used": result["metrics_used"],
             }
-            for rank, result in enumerate(ranked[:3], start=1)
+            for rank, result in enumerate(ranked[:10], start=1)
         ],
         hide_index=True,
         width="stretch",
     )
     comparison_key = st.selectbox(
         "Detailed comparison",
-        [str(result["player_key"]) for result in ranked],
+        [str(result["player_key"]) for result in ranked[:10]],
         format_func=lambda key: next(
             str(result["player_name"])
             for result in ranked
@@ -517,28 +543,17 @@ def _render_college_comparisons() -> None:
             [
                 {
                     "Metric": item["metric"],
-                    "Prospect": round(
-                        item["subject_value"]
-                        if subject.get("player_type") == "prospect"
-                        else item["candidate_value"],
-                        3,
-                    ),
+                    "College player": round(item["candidate_value"], 3),
                     "Historical player": round(
-                        item["candidate_value"]
-                        if subject.get("player_type") == "prospect"
-                        else item["subject_value"],
-                        3,
+                        item["subject_value"], 3
                     ),
                     "Higher metric value": (
                         "Equal"
                         if item["subject_value"] == item["candidate_value"]
                         else (
-                            "Prospect"
-                            if (
-                                item["subject_value"] > item["candidate_value"]
-                            )
-                            == (subject.get("player_type") == "prospect")
-                            else "Historical player"
+                            "Historical player"
+                            if item["subject_value"] > item["candidate_value"]
+                            else "College player"
                         )
                     ),
                     "Metric similarity": item["similarity"],
@@ -998,7 +1013,7 @@ def main() -> None:
         st.query_params.get("page") == "prospects"
         and not st.session_state.get("_prospect_page_route_loaded")
     ):
-        st.session_state["dashboard_page"] = "Prospect Comparisons"
+        st.session_state["dashboard_page"] = "Player Comparisons"
         st.session_state["_prospect_page_route_loaded"] = True
     with st.sidebar:
         st.header("Filters")
@@ -1028,14 +1043,14 @@ def main() -> None:
             [
                 "Overview",
                 "Player Value",
-                "Prospect Comparisons",
+                "Player Comparisons",
                 "Turnover Margin",
                 "Defense by Blitz",
             ],
             key="dashboard_page",
         )
 
-    if page == "Prospect Comparisons":
+    if page == "Player Comparisons":
         _render_college_comparisons()
         return
 

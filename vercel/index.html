@@ -253,7 +253,7 @@
       <nav class="page-nav" aria-label="Dashboard pages">
         <a href="#overview" data-page-link="overview">Overview</a>
         <a href="#players" data-page-link="players">Player Value</a>
-        <a href="#prospects" data-page-link="prospects">Prospect Comparisons</a>
+        <a href="#prospects" data-page-link="prospects">Player Comparisons</a>
         <a href="#turnovers" data-page-link="turnovers">Turnover Margin</a>
         <a href="#defense" data-page-link="defense">Defense by Blitz</a>
       </nav>
@@ -355,8 +355,8 @@
       <section class="page" id="prospects-page">
           <section class="panel">
             <div class="panel-heading">
-              <h2>Historical Steelers and college prospects</h2>
-              <p class="description">Compare source-backed college profiles at the same position. Similarity describes statistical profiles, not NFL success. Physical measurements are reported separately unless the combined-score option is selected.</p>
+              <h2>Historical Steelers player matches</h2>
+              <p class="description">Choose a historical Steelers player to see the 10 closest same-position college players from a selected season. Similarity uses sourced college statistics and is not an NFL-success prediction; candidates are not confirmed draft entrants.</p>
             </div>
             <div class="college-controls">
               <label for="college-position">Position group
@@ -365,14 +365,11 @@
                   <option>LB</option><option>DB</option><option>DL</option>
                 </select>
               </label>
-              <label for="college-player">Player profile
-                <select id="college-player" disabled><option>Loading profiles…</option></select>
+              <label for="college-player">Historical Steelers player
+                <select id="college-player" disabled><option>Loading players…</option></select>
               </label>
-              <label for="college-measurements">Score settings
-                <select id="college-measurements">
-                  <option value="false">Statistics only</option>
-                  <option value="true">Include measurements</option>
-                </select>
+              <label for="college-candidate-season">College season
+                <select id="college-candidate-season" disabled><option>Loading seasons…</option></select>
               </label>
             </div>
             <p id="college-status" class="college-legend" role="status" aria-live="polite">College data is loaded from TiDB.</p>
@@ -929,18 +926,19 @@
         const position = document.querySelector("#college-position").value;
         const status = document.querySelector("#college-status");
         const playerSelect = document.querySelector("#college-player");
-        const measurements = document.querySelector("#college-measurements").value;
+        const seasonSelect = document.querySelector("#college-candidate-season");
         status.textContent = "Loading college-comparison profiles…";
         try {
           const params = new URLSearchParams({ position_group: position });
           const knownSelection = collegeProfiles.find(
             (profile) => profile.player_key === playerSelect.value
               && profile.position_group === position
+              && profile.player_type === "historical"
           );
           if (knownSelection) {
             params.set("subject_key", playerSelect.value);
-            params.set("include_measurements", measurements);
           }
+          if (seasonSelect.value) params.set("candidate_season", seasonSelect.value);
           const response = await fetch(`/api/college-comparisons?${params}`);
           const payload = await response.json().catch(() => ({
             detail: `Could not read the college-comparison response (HTTP ${response.status}).`,
@@ -948,15 +946,34 @@
           if (!response.ok) throw new Error(payload.detail || "Could not load college profiles.");
           collegeProfiles = payload.profiles;
           playerSelect.replaceChildren();
-          for (const profile of collegeProfiles) {
+          const historicalProfiles = collegeProfiles.filter(
+            (profile) => profile.player_type === "historical"
+          );
+          for (const profile of historicalProfiles) {
             const option = document.createElement("option");
             option.value = profile.player_key;
-            option.textContent = `${profile.player_name} · ${profile.player_type === "prospect" ? "Prospect" : "Historical"}`;
+            option.textContent = profile.player_name;
             playerSelect.append(option);
           }
-          playerSelect.disabled = collegeProfiles.length === 0;
-          if (collegeProfiles.length === 0) {
-            status.textContent = "No profiles are stored yet. Open Prospect Comparisons in the local Streamlit app to initialize profiles and add prospects.";
+          playerSelect.disabled = historicalProfiles.length === 0;
+          const priorSeason = seasonSelect.value;
+          const candidateSeasons = payload.candidate_seasons || [];
+          seasonSelect.replaceChildren();
+          for (const season of candidateSeasons) {
+            const option = document.createElement("option");
+            option.value = String(season);
+            option.textContent = String(season);
+            seasonSelect.append(option);
+          }
+          const selectedSeason = candidateSeasons.includes(Number(priorSeason))
+            ? Number(priorSeason)
+            : payload.candidate_season;
+          seasonSelect.disabled = candidateSeasons.length === 0;
+          if (selectedSeason !== null && selectedSeason !== undefined) {
+            seasonSelect.value = String(selectedSeason);
+          }
+          if (historicalProfiles.length === 0) {
+            status.textContent = "No historical Steelers profiles are available for this position.";
             renderCollegeTable("college-rankings", [["player", "Comparison"]], []);
             renderCollegeTable("college-metrics", [["metric", "Metric"]], []);
             renderCollegeTable("college-seasons", [["season", "Season"]], []);
@@ -964,10 +981,18 @@
             renderCollegeVisuals([], null);
             return;
           }
-          const selectedProfile = collegeProfiles.find(
+          const selectedProfile = historicalProfiles.find(
             (profile) => profile.player_key === playerSelect.value
-          ) || collegeProfiles[0];
+          ) || historicalProfiles[0];
           playerSelect.value = selectedProfile.player_key;
+          if (
+            selectedSeason !== null
+            && selectedSeason !== undefined
+            && Number(payload.candidate_season) !== Number(selectedSeason)
+          ) {
+            await loadCollegeComparisons();
+            return;
+          }
           if (!payload.comparisons) {
             await loadCollegeComparisons();
             return;
@@ -1007,13 +1032,12 @@
             "college-rankings",
             [
               ["rank", "Rank"],
-              ["player_name", "Closest profile"],
+              ["player_name", "College player"],
               ["similarity_score", "Similarity (0–100)"],
               ["statistical_similarity_score", "Statistics"],
-              ["physical_similarity_score", "Measurements"],
               ["metrics_used", "Metrics used"],
             ],
-            ranked.slice(0, 3).map((comparison, index) => ({
+            ranked.slice(0, 10).map((comparison, index) => ({
               ...comparison,
               rank: index + 1,
               similarity_score: comparison.similarity_score === null
@@ -1027,13 +1051,13 @@
                 : Number(comparison.physical_similarity_score).toFixed(1),
             }))
           );
-          renderCollegeVisuals(ranked.slice(0, 3), selectedProfile);
+          renderCollegeVisuals(ranked.slice(0, 10), selectedProfile);
           const detail = ranked[0];
           renderCollegeTable(
             "college-metrics",
             [
               ["metric", "Metric"],
-              ["prospect_value", "Prospect"],
+              ["prospect_value", "College player"],
               ["historical_value", "Historical player"],
               ["higher_value", "Higher value"],
               ["similarity", "Metric similarity"],
@@ -1041,13 +1065,8 @@
               ["era_normalization", "Era normalization"],
             ],
             detail ? detail.statistical_contributions.map((item) => {
-              const selectedIsProspect = selectedProfile.player_type === "prospect";
-              const prospectValue = selectedIsProspect
-                ? Number(item.subject_value)
-                : Number(item.candidate_value);
-              const historicalValue = selectedIsProspect
-                ? Number(item.candidate_value)
-                : Number(item.subject_value);
+              const prospectValue = Number(item.candidate_value);
+              const historicalValue = Number(item.subject_value);
               return {
                 ...item,
                 prospect_value: prospectValue.toFixed(2),
@@ -1055,7 +1074,7 @@
                 higher_value: prospectValue === historicalValue
                   ? "Equal"
                   : prospectValue > historicalValue
-                    ? "Prospect"
+                    ? "College player"
                     : "Historical player",
                 similarity: `${Number(item.similarity).toFixed(1)}%`,
               };
@@ -1079,9 +1098,11 @@
               source: [...new Set(Object.values(season.sources || {}))].join("; "),
             }))
           );
-          status.textContent = ranked.length
-            ? `Showing same-position comparisons for ${selectedProfile.player_name}. College data only; similarity is not an NFL-success prediction.`
-            : `Profile loaded for ${selectedProfile.player_name}; not enough shared, source-backed metrics and peers to score a comparison.`;
+          status.textContent = !candidateSeasons.length
+            ? "No college-player season pool is loaded yet. Load a season in the local Streamlit app to publish automatic matches."
+            : ranked.length
+              ? `Showing the top ${Math.min(10, ranked.length)} same-position college player matches for ${selectedProfile.player_name}. Candidates are not confirmed draft entrants.`
+              : `No scored matches for ${selectedProfile.player_name}. The historical player needs sourced college statistics.`;
         } catch (error) {
           status.textContent = error.message;
         }
@@ -1164,7 +1185,7 @@
         loadCollegeComparisons();
       });
       document.querySelector("#college-player").addEventListener("change", loadCollegeComparisons);
-      document.querySelector("#college-measurements").addEventListener("change", loadCollegeComparisons);
+      document.querySelector("#college-candidate-season").addEventListener("change", loadCollegeComparisons);
       window.addEventListener("hashchange", showPage);
       playerSide.addEventListener("change", populatePlayerFilters);
       playerPosition.addEventListener("change", () => renderPlayerValues(savedPlayerValues));

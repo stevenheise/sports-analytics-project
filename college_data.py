@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
+from vercel.college_comparisons import position_group_for_college_position
 
 CFBD_API_ROOT = "https://api.collegefootballdata.com"
 
@@ -168,6 +169,97 @@ def fetch_player_seasons(
         else:
             rows.append(row)
     return rows
+
+
+def fetch_season_player_pool(season: int) -> list[dict[str, object]]:
+    """Fetch the sourced season-wide player pool from CollegeFootballData."""
+    load_dotenv()
+    api_key = os.getenv("CFBD_API_KEY", "").strip()
+    if not api_key:
+        raise CollegeDataSourceError(
+            "CollegeFootballData is not configured. Add CFBD_API_KEY to the local .env file."
+        )
+    params = urlencode({"year": season})
+    url = f"{CFBD_API_ROOT}/stats/player/season?{params}"
+    request = Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+            "User-Agent": "SteelersAnalytics/1.0",
+        },
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code in {401, 403}:
+            raise CollegeDataSourceError(
+                "CollegeFootballData rejected the API key. Check CFBD_API_KEY."
+            ) from exc
+        raise CollegeDataSourceError(
+            f"CollegeFootballData request failed with HTTP {exc.code}."
+        ) from exc
+    except (OSError, URLError, json.JSONDecodeError) as exc:
+        raise CollegeDataSourceError(
+            "Could not retrieve valid player statistics from CollegeFootballData."
+        ) from exc
+    if not isinstance(payload, list):
+        raise CollegeDataSourceError(
+            "CollegeFootballData returned an unexpected player-statistics response."
+        )
+
+    profiles: dict[str, dict[str, object]] = {}
+    for row in payload:
+        if not isinstance(row, Mapping):
+            continue
+        player_name = str(row.get("player") or "").strip()
+        team = str(row.get("team") or "").strip()
+        position_group = position_group_for_college_position(row.get("position"))
+        if not player_name or not team or position_group is None:
+            continue
+        raw_id = str(row.get("playerId") or "").strip()
+        player_id = "".join(
+            char.lower() for char in raw_id if char.isalnum() or char in "-_"
+        ) or _normalized_name(player_name)
+        player_key = f"college:{season}:{player_id}"
+        profile = profiles.setdefault(
+            player_key,
+            {
+                "player_key": player_key,
+                "player_type": "college_player",
+                "player_name": player_name,
+                "position_group": position_group,
+                "college": team,
+                "season_stats": {
+                    "season": season,
+                    "games": None,
+                    "stats": {},
+                    "sources": {},
+                    "source_url": url,
+                    "source": "CollegeFootballData API",
+                    "data_status": "unavailable",
+                },
+            },
+        )
+        season_row = profile["season_stats"]
+        if not isinstance(season_row, dict):
+            raise TypeError("Expected season_stats to be a dictionary.")
+        stat_name = _canonical_stat(row.get("category"), row.get("statType"))
+        stat_value = _number(row.get("stat"))
+        if stat_name is None or stat_value is None:
+            continue
+        if stat_name == "games":
+            season_row["games"] = (season_row["games"] or 0) + stat_value
+            continue
+        stats = season_row["stats"]
+        sources = season_row["sources"]
+        if not isinstance(stats, dict) or not isinstance(sources, dict):
+            raise TypeError("Expected player stats and sources to be dictionaries.")
+        stats[stat_name] = stats.get(stat_name, 0.0) + stat_value
+        sources[stat_name] = url
+        season_row["data_status"] = "available"
+    return list(profiles.values())
 
 
 def _canonical_stat(category: object, value: object) -> str | None:

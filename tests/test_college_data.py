@@ -5,6 +5,7 @@ from unittest.mock import patch
 from college_data import (
     CollegeDataSourceError,
     fetch_player_seasons,
+    fetch_season_player_pool,
     fetch_team_player_season,
 )
 
@@ -104,6 +105,66 @@ class CollegeDataTests(unittest.TestCase):
         self.assertTrue(all(row["data_status"] == "unavailable" for row in rows))
         self.assertTrue(all(row["stats"] == {} for row in rows))
         self.assertTrue(all("lookup" in row["sources"] for row in rows))
+
+    @patch("college_data.urlopen")
+    @patch("college_data.load_dotenv")
+    @patch.dict("os.environ", {"CFBD_API_KEY": "test-key"}, clear=True)
+    def test_season_pool_groups_player_stats_by_identity_and_position(
+        self, _load_dotenv, urlopen
+    ):
+        urlopen.return_value = FakeResponse(
+            [
+                {
+                    "playerId": "123",
+                    "player": "Test Quarterback",
+                    "position": "QB",
+                    "team": "Test University",
+                    "category": "general",
+                    "statType": "games",
+                    "stat": "12",
+                },
+                {
+                    "playerId": "123",
+                    "player": "Test Quarterback",
+                    "position": "QB",
+                    "team": "Test University",
+                    "category": "passing",
+                    "statType": "passYards",
+                    "stat": "3000",
+                },
+                {
+                    "playerId": "456",
+                    "player": "Ignored Lineman",
+                    "position": "OL",
+                    "team": "Test University",
+                    "category": "general",
+                    "statType": "games",
+                    "stat": "12",
+                },
+            ]
+        )
+
+        profiles = fetch_season_player_pool(2025)
+
+        self.assertEqual(len(profiles), 1)
+        self.assertEqual(profiles[0]["player_key"], "college:2025:123")
+        self.assertEqual(profiles[0]["player_type"], "college_player")
+        self.assertEqual(profiles[0]["position_group"], "QB")
+        self.assertEqual(profiles[0]["college"], "Test University")
+        season = profiles[0]["season_stats"]
+        self.assertEqual(season["games"], 12)
+        self.assertEqual(season["stats"]["passing_yards"], 3000)
+        self.assertEqual(season["data_status"], "available")
+        self.assertIn("CollegeFootballData", season["source"])
+        self.assertEqual(
+            urlopen.call_args.args[0].full_url,
+            "https://api.collegefootballdata.com/stats/player/season?year=2025",
+        )
+        self.assertTrue(
+            urlopen.call_args.args[0]
+            .get_header("Authorization")
+            .startswith("Bearer ")
+        )
 
 
 if __name__ == "__main__":

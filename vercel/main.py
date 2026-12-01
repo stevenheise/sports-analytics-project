@@ -139,6 +139,7 @@ def list_college_comparisons(
     position_group: str | None = None,
     subject_key: str | None = None,
     include_measurements: bool = False,
+    candidate_season: int | None = None,
 ) -> dict[str, object]:
     """Return stored college-comparison profiles and their season-level sources."""
     valid_positions = {"QB", "RB", "WR", "LB", "DB", "DL"}
@@ -198,6 +199,25 @@ def list_college_comparisons(
             detail="College-comparison data contains invalid stored JSON.",
         ) from exc
     response: dict[str, object] = {"profiles": profiles}
+    college_player_profiles = [
+        profile
+        for profile in profiles
+        if profile["player_type"] == "college_player"
+    ]
+    candidate_seasons = sorted(
+        {
+            int(season["season"])
+            for profile in college_player_profiles
+            for season in profile.get("season_stats", [])
+            if season.get("data_status") == "available"
+        }
+    )
+    response["candidate_seasons"] = candidate_seasons
+    response["candidate_season"] = (
+        candidate_season
+        if candidate_season in candidate_seasons
+        else (candidate_seasons[-1] if candidate_seasons else None)
+    )
     if subject_key is not None:
         subject = next(
             (profile for profile in profiles if profile["player_key"] == subject_key),
@@ -207,14 +227,30 @@ def list_college_comparisons(
             raise HTTPException(
                 status_code=404, detail="College-comparison profile not found."
             )
-        opposing_type = (
-            "historical" if subject["player_type"] == "prospect" else "prospect"
-        )
-        candidates = [
-            profile
-            for profile in profiles
-            if profile["player_type"] == opposing_type
-        ]
+        if subject["player_type"] == "historical":
+            candidate_type = (
+                "college_player" if college_player_profiles else "prospect"
+            )
+            season = response["candidate_season"]
+            candidates = [
+                profile
+                for profile in profiles
+                if profile["player_type"] == candidate_type
+                and (
+                    candidate_type != "college_player"
+                    or any(
+                        int(row["season"]) == season
+                        and row["data_status"] == "available"
+                        for row in profile.get("season_stats", [])
+                    )
+                )
+            ]
+        else:
+            candidates = [
+                profile
+                for profile in profiles
+                if profile["player_type"] == "historical"
+            ]
         response["comparisons"] = compare_profiles(
             subject,
             candidates,

@@ -27,9 +27,11 @@ class VercelDashboardTests(unittest.TestCase):
         self.assertIn("Win rate by turnover margin", page)
         self.assertIn("Defensive takeaways by blitz count", page)
         self.assertIn("Player value leaderboard", page)
-        self.assertIn("Historical Steelers and college prospects", page)
+        self.assertIn("Historical Steelers player matches", page)
+        self.assertIn("10 closest same-position college players", page)
+        self.assertIn('id="college-candidate-season"', page)
         self.assertIn("data-page-link=\"prospects\"", page)
-        self.assertIn("Include measurements", page)
+        self.assertIn("ranked.slice(0, 10)", page)
         self.assertIn("/api/college-comparisons", page)
         self.assertIn("Free-agent candidates", page)
         self.assertIn("Yards per game", page)
@@ -120,6 +122,65 @@ class VercelDashboardTests(unittest.TestCase):
         )
         self.assertEqual(query_rows.call_count, 2)
         self.assertEqual(query_rows.call_args_list[0].args[1], ("QB",))
+
+    @patch("vercel.main.compare_profiles", return_value=[])
+    @patch("vercel.main._query_rows")
+    def test_historical_subject_uses_latest_college_player_season_pool(
+        self, query_rows, compare
+    ) -> None:
+        query_rows.side_effect = [
+            [
+                {
+                    "player_key": "historical:steelers-qb",
+                    "player_type": "historical",
+                    "player_name": "Steelers QB",
+                    "position_group": "QB",
+                    "college": "Legacy University",
+                    "draft_class": None,
+                    "height_inches": None,
+                    "weight_lb": None,
+                    "accomplishments_json": None,
+                    "combine_results_json": "{}",
+                    "profile_sources_json": "{}",
+                },
+                {
+                    "player_key": "college:2025:quarterback",
+                    "player_type": "college_player",
+                    "player_name": "College QB",
+                    "position_group": "QB",
+                    "college": "Current University",
+                    "draft_class": None,
+                    "height_inches": None,
+                    "weight_lb": None,
+                    "accomplishments_json": None,
+                    "combine_results_json": "{}",
+                    "profile_sources_json": "{}",
+                },
+            ],
+            [
+                {
+                    "player_key": "college:2025:quarterback",
+                    "season": 2025,
+                    "games": 12,
+                    "stats_json": "{\"passing_yards\": 3000}",
+                    "sources_json": "{\"passing_yards\": \"https://example.test/stats\"}",
+                    "data_status": "available",
+                }
+            ],
+        ]
+
+        result = list_college_comparisons(
+            "QB",
+            "historical:steelers-qb",
+            candidate_season=2025,
+        )
+
+        self.assertEqual(result["candidate_seasons"], [2025])
+        self.assertEqual(result["candidate_season"], 2025)
+        self.assertEqual(
+            [profile["player_name"] for profile in compare.call_args.args[1]],
+            ["College QB"],
+        )
 
     @patch("vercel.main._query_rows")
     def test_college_comparisons_endpoint_rejects_invalid_position(
